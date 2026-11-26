@@ -1,16 +1,16 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 /**
- * Workspace build script for bundling self-contained Antigravity plugins.
+ * Workspace build script for bundling self-contained Antigravity plugins using `Bun.build`.
  *
  * Every plugin script is bundled into a standalone, zero-external-dependency
  * Node.js ESM module under `plugins/<name>/scripts/*.mjs` with mode 0755 so
- * that `agy plugin install ./plugins/<name>` works without node_modules.
+ * that `agy plugin install ./plugins/<name>` works on Node.js 20+ without
+ * `node_modules` or Bun installed on the user's machine.
  */
 
 import { chmod, mkdir, readdir } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { build } from "esbuild";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "..");
@@ -34,26 +34,32 @@ async function main() {
     for (const entry of target.entries) {
       const entryPoint = path.join(pluginDir, entry.input);
       const outfile = path.join(pluginDir, entry.output);
+      const naming = path.basename(outfile);
 
-      await build({
-        entryPoints: [entryPoint],
-        outfile,
-        bundle: true,
+      const startedAt = performance.now();
+      const result = await Bun.build({
+        entrypoints: [entryPoint],
+        outdir: path.dirname(outfile),
+        naming,
+        target: "node",
         format: "esm",
-        platform: "node",
-        target: "node20",
         minify: true,
-        sourcemap: false,
+        sourcemap: "none",
         packages: "bundle",
-        banner: {
-          js: "#!/usr/bin/env node",
-        },
-        tsconfig: path.join(repoRoot, "tsconfig.json"),
-        logLevel: "info",
+        banner: "#!/usr/bin/env node",
       });
 
+      if (!result.success) {
+        for (const log of result.logs) {
+          console.error(log);
+        }
+        throw new Error(`Bun.build failed for ${entry.input}`);
+      }
+
       await chmod(outfile, 0o755);
-      console.log(`Built ${path.relative(repoRoot, outfile)} (0755)`);
+      const elapsedMs = Math.max(1, Math.round(performance.now() - startedAt));
+      const sizeKb = ((result.outputs[0]?.size ?? 0) / 1024).toFixed(1);
+      console.log(`Built ${path.relative(repoRoot, outfile)} (${sizeKb}kb, 0755) in ${elapsedMs}ms`);
     }
 
     const builtFiles = await readdir(outDir);
