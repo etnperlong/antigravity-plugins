@@ -1,9 +1,10 @@
 {
   "compilerOptions": {
-    "target": "ES2022",
+    "target": "ES2024",
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
-    "lib": ["ES2022"],
+    "lib": ["ES2024"],
+    "types": ["node"],
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "exactOptionalPropertyTypes": false,
@@ -13,10 +14,9 @@
     "resolveJsonModule": true,
     "isolatedModules": true,
     "noEmit": true,
-    "baseUrl": ".",
     "paths": {
-      "@antigravity-plugins/shared": ["packages/shared/src/index.ts"],
-      "@antigravity-plugins/shared/*": ["packages/shared/src/*.ts"]
+      "@antigravity-plugins/shared": ["./packages/shared/src/index.ts"],
+      "@antigravity-plugins/shared/*": ["./packages/shared/src/*.ts"]
     }
   },
   "include": [
