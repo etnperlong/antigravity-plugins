@@ -5,6 +5,11 @@
   "type": "module",
   "packageManager": "bun@1.4.4",
   "description": "Self-contained plugins for Google Antigravity CLI",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/etnperlong/antigravity-plugins.git"
+  },
   "workspaces": [
     "packages/*"
   ],

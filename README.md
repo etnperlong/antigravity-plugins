@@ -26,4 +26,19 @@ bun run typecheck
 bun run validate
 ```
 
-> **Note on `marketplace.json` validation:** `agy plugin validate --strict ./marketplace.json` fetches each plugin's `source.url` (HTTPS `.zip` archive) and verifies `source.sha256`. Run `bun run validate:marketplace` after publishing the release archive and updating `source.url` and `source.sha256` in `marketplace.json`.
+## Releasing a Plugin
+
+`marketplace.json` points each plugin at a GitHub release archive. Build the archive from the committed plugin directory so its contents and file modes match the repository:
+
+```bash
+mkdir -p dist
+git archive --format=zip -o dist/jev-judge-0.1.0.zip HEAD:plugins/jev-judge -- ':!src' ':!tests'
+agy plugin validate --strict dist/jev-judge-0.1.0.zip
+sha256sum dist/jev-judge-0.1.0.zip
+```
+
+Set `source.sha256` in `marketplace.json` to that hash, then upload the same file as the asset of the `jev-judge-v0.1.0` GitHub release. `bun run validate:marketplace` downloads the archive, so it passes only after the release is public.
+
+## License
+
+[MIT](./LICENSE). Bundled third-party code keeps its own license; see each plugin's `THIRD_PARTY_NOTICES.txt`.

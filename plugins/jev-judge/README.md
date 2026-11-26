@@ -14,9 +14,11 @@ Both hooks skip requests when a local check can decide. They fail open on networ
 
 ## Installation
 
-Install directly from this repository using the Antigravity CLI:
+Clone the repository and install the plugin directory with the Antigravity CLI:
 
 ```bash
+git clone https://github.com/etnperlong/antigravity-plugins.git
+cd antigravity-plugins
 agy plugin install ./plugins/jev-judge
 ```
 
@@ -127,3 +129,9 @@ One call accepts up to 64 KiB of JSON arguments, 20 questions, 24 labels per Cho
 
 - The standalone hook and MCP bundles in `scripts/*.mjs` target Node.js 20+ with no external runtime dependencies and mode `0755`.
 - Hooks fail open on missing credentials, timeouts, HTTP failures, or invalid verdicts. Explicit MCP calls report those failures instead.
+
+---
+
+## License
+
+[MIT](./LICENSE). Bundled dependencies are listed with their licenses in [`THIRD_PARTY_NOTICES.txt`](./THIRD_PARTY_NOTICES.txt).
