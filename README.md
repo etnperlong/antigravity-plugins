@@ -12,8 +12,8 @@ A TypeScript monorepo of self-contained plugins for Google Antigravity CLI.
 
 Every directory under `plugins/<name>/` is a **100% self-contained Antigravity plugin**:
 
-- Shared utilities live in `packages/shared/` at development time and are bundled directly into each plugin's `scripts/*.mjs` at build time via `Bun.build` (targeting Node.js 22+ ESM).
-- Built plugin scripts have **zero external runtime dependencies**, target Node.js 22+, and carry executable permissions (`0755`) so `agy plugin install ./plugins/<name>` works out of the box without Bun or `node_modules`.
+- Shared utilities live in `packages/shared/` at development time and are bundled directly into each plugin's `scripts/*.mjs` at build time via `Bun.build` (targeting Node.js 22+ ESM). The bundles are build output: they are not committed and ship in the release archives.
+- Built plugin scripts have **zero external runtime dependencies**, target Node.js 22+, and carry executable permissions (`0755`), so an installed plugin needs neither Bun nor `node_modules`.
 - `marketplace.json` catalogs all plugins for `agy plugin validate`.
 
 ## Development

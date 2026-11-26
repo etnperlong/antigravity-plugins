@@ -14,18 +14,21 @@ Both hooks skip requests when a local check can decide. They fail open on networ
 
 ## Installation
 
-Clone the repository and install the plugin directory with the Antigravity CLI:
+**From a release (recommended, no Bun needed):** Download `jev-judge-<version>.zip` from the [releases page](https://github.com/etnperlong/antigravity-plugins/releases), extract it, and install the extracted directory:
+
+```bash
+unzip jev-judge-<version>.zip -d jev-judge
+agy plugin validate --strict ./jev-judge
+agy plugin install ./jev-judge
+```
+
+**From source:** The plugin scripts are build output and are not committed, so build them with [Bun](https://bun.sh) first:
 
 ```bash
 git clone https://github.com/etnperlong/antigravity-plugins.git
 cd antigravity-plugins
+bun install && bun run build
 agy plugin install ./plugins/jev-judge
-```
-
-Validate the plugin locally:
-
-```bash
-agy plugin validate --strict ./plugins/jev-judge
 ```
 
 For an isolated CLI test, copy the built plugin to `.agents/plugins/jev-judge` in a fresh workspace instead of installing it globally. Set `JEV_JUDGE_DATA_DIR` to a private directory in that workspace's launch environment to isolate its configuration and diagnostics from other installs.

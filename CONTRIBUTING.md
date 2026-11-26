@@ -18,14 +18,14 @@ bun run typecheck
 agy plugin validate --strict ./plugins/<name>
 ```
 
-CI runs everything above except `agy`, which it cannot install, so run the `agy plugin validate` check yourself. CI also checks that `bun run build` leaves `plugins/` unchanged. It also runs the built `jev-judge` scripts outside the repository on Node.js 22 and 26.
+CI runs everything above except `agy`, which it cannot install, so run the `agy plugin validate` check yourself. CI also checks that `bun run build` leaves the committed `THIRD_PARTY_NOTICES.txt` files unchanged. It also runs the built `jev-judge` scripts outside the repository on Node.js 22 and 26.
 
-Dependabot opens weekly PRs for GitHub Actions and dependencies. PRs in the `bundled` group change code that ships inside the plugins. CI fails them until someone checks out the branch, runs `bun run build`, and commits the regenerated `scripts/*.mjs` and `THIRD_PARTY_NOTICES.txt`.
+Dependabot opens weekly PRs for GitHub Actions and dependencies. PRs in the `bundled` group change code that ships inside the plugins, so review them with extra care. If CI reports changed notices, check out the branch, run `bun run build`, and commit the regenerated `THIRD_PARTY_NOTICES.txt`.
 
 ## Guidelines
 
 - Write code, comments, and docs in English, and use [Conventional Commits](https://www.conventionalcommits.org/): `<type>(<scope>): <description>`.
-- Edit sources in `src/` and `packages/shared/`, never the generated `plugins/<name>/scripts/*.mjs`. Commit the rebuilt bundles and `THIRD_PARTY_NOTICES.txt` together with the source change that produced them.
+- Edit sources in `src/` and `packages/shared/`. `plugins/<name>/scripts/` is gitignored build output; never commit it. Commit regenerated `THIRD_PARTY_NOTICES.txt` files with the dependency change that produced them.
 - Plugins ship without `node_modules`. Keep each bundle self-contained, and register new entry points in `scripts/build.ts`.
 - Hooks must fail open: return `{"decision":"allow"}` on missing credentials, timeouts, or bad input.
 - Use synthetic data in tests and examples. Never commit real API keys, transcripts, or diagnostics logs.
@@ -33,10 +33,10 @@ Dependabot opens weekly PRs for GitHub Actions and dependencies. PRs in the `bun
 
 ## Releasing
 
-Maintainers publish each plugin separately. Pushing a tag named `<plugin>-v<version>` runs [the release workflow](./.github/workflows/release.yml). It runs CI, rebuilds the archive, checks it against `plugin.json` and `marketplace.json`, and then publishes the GitHub release.
+Maintainers publish each plugin separately. Pushing a tag named `<plugin>-v<version>` runs [the release workflow](./.github/workflows/release.yml). It runs CI, rebuilds the plugin, packs the archive, checks it against `plugin.json` and `marketplace.json`, and then publishes the GitHub release.
 
 1. Bump `version` in `plugins/<plugin>/plugin.json`. Update the plugin's `version` and `source.url` in `marketplace.json`, then commit.
-2. Build the archive from that commit and validate it:
+2. Build the archive from that commit and validate it. The script rebuilds the plugin scripts from scratch and packs them with the committed plugin files:
 
    ```bash
    scripts/release-archive.sh <plugin>   # prints "<sha256>  dist/<plugin>-<version>.zip"

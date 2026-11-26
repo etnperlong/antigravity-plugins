@@ -8,7 +8,7 @@ All source code, comments, JSDoc, skills, docs, and Conventional Commits (`<type
 
 - **Development & bundling use Bun; shipped plugins run on Node.js 22+.** Hooks launch the user's `node` from `PATH`; 22 is the oldest maintained LTS, so keep `@types/node` on major 22 to catch newer APIs. Development and CI use the Node.js LTS in `.nvmrc`. Users installing a plugin via `agy plugin install ./plugins/<name>` receive only that plugin directory (no `node_modules`, no Bun guaranteed).
 - **Self-contained bundles:** Keep `packages/shared` dev-time only and bundle every plugin script into standalone, zero-external-dependency Node.js ESM under `plugins/<name>/scripts/*.mjs` (`0755`, `#!/usr/bin/env node`) via `Bun.build({ target: "node", format: "esm", packages: "bundle" })`. Register every new plugin entry point in `scripts/build.ts`.
-- **Generated artifacts:** Rebuild and include the changed bundles with the source that produced them. The build also collects licenses for code included in bundles into each plugin's `THIRD_PARTY_NOTICES.txt`; keep generated notices with dependency changes.
+- **Generated artifacts:** `plugins/<name>/scripts/` is build output and is gitignored; never commit it. Release archives add a fresh build through `scripts/release-archive.sh`. The build also collects licenses for code included in bundles into each plugin's committed `THIRD_PARTY_NOTICES.txt`; commit regenerated notices with dependency changes.
 - **Node.js test parity:** Keep Vitest running under Node.js (`bun run test`, preserving the `#!/usr/bin/env node` shebang rather than `--bun`) so tests match the shipped runtime.
 
 ## Antigravity Plugin & Hook Contracts

@@ -23,7 +23,7 @@ updates:
       default-days: 7
     versioning-strategy: increase
     groups:
-      # Bundled into plugins/*/scripts: these PRs need `bun run build` and a commit of the regenerated output.
+      # Bundled into the shipped plugin scripts; review these separately from dev tooling.
       bundled:
         patterns: ["@modelcontextprotocol/sdk", "zod"]
       tooling:
