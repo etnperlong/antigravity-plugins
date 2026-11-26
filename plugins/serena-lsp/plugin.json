@@ -1,0 +1,25 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "serena-lsp",
+  "displayName": "Serena LSP",
+  "version": "0.1.0",
+  "description": "Semantic code navigation and LSP-backed refactoring through Serena's language-server tools, without Serena's file, shell, or memory tools.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "/serena-lsp:serena-setup Check uv and the language servers this project needs",
+    "Use Serena to outline this module's symbols and find every caller of its main function",
+    "Rename this function across the codebase with Serena's LSP rename"
+  ],
+  "author": {
+    "name": "Evans Mike"
+  },
+  "license": "MIT",
+  "keywords": [
+    "serena",
+    "lsp",
+    "language-server",
+    "semantic-search",
+    "refactoring",
+    "mcp"
+  ]
+}
