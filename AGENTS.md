@@ -27,6 +27,12 @@ All source code, comments, JSDoc, skills, docs, and Conventional Commits (`<type
 - **MCP discovery:** The plugin-root [mcp_config.json](plugins/jev-judge/mcp_config.json) expands `${PLUGIN_ROOT}` in server arguments, unlike hook commands. Keep [judge-mcp.ts](plugins/jev-judge/src/judge-mcp.ts) stdio-only with initialization instructions for agy's lazy tool discovery (`instructions.md`). The tool judges only authorized inline content and reports a failed request as an error, not a negative verdict.
 - **System One routing and privacy:** Read [jev-client.ts](packages/shared/src/jev-client.ts) before changing outbound data, verdicts, or gateways. Keep credential redaction and reject redirects. The wire contract is native `POST /v1/systemone`; for Bifrost use the `/typesafe` base prefix, not `/v1/decisions`. See the [plugin README](plugins/jev-judge/README.md) for setup, namespaced slash commands, and smoke prompts.
 
+## Serena LSP Boundaries
+
+- **Plugin MCP cwd:** `agy` starts plugin MCP servers in the plugin directory, and `mcp_config.json` offers no workspace variable. Never pass Serena's `--project-from-cwd`: it searches upward from the plugin directory, so it finds no project or a wrong git root, and a startup project in single-project mode disables `activate_project`. The rules make the agent activate the workspace root instead.
+- **Tool exclusions:** Put exclusions in [serena/context.yml](plugins/serena-lsp/serena/context.yml). Without a startup project, Serena still lists mode-excluded tools over MCP; only context exclusions remove them.
+- **Version bumps:** `serena-agent` is pinned in [mcp_config.json](plugins/serena-lsp/mcp_config.json) because the rules and README name its tools. After a bump, rerun a stdio `initialize` + `tools/list` probe from a copy of the plugin outside any git tree, then update the tool names in `rules/AGENTS.md` and the README.
+
 ## TypeScript 7 Conventions
 
 - **TS 7 config rules:** `tsconfig.json` omits the removed `baseUrl` option, prefixes `paths` entries with `./`, and sets `"types": ["node"]` explicitly.

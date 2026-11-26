@@ -25,6 +25,7 @@ version="$(node -p "require('./$dir/plugin.json').version")"
 out="dist/$plugin-$version.zip"
 mkdir -p dist
 add_files=()
+shopt -s nullglob # declarative plugins have no scripts/
 for file in "$dir"/scripts/*; do add_files+=("--add-file=$file"); done
 git archive --format=zip -0 --mtime="$(git log -1 --format=%cI -- "$dir")" -o "$out" \
   --prefix=scripts/ "${add_files[@]}" --prefix= "HEAD:$dir" -- ':!src' ':!tests'
