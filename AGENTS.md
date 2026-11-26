@@ -8,15 +8,23 @@ All source code, comments, JSDoc, skills, docs, and Conventional Commits (`<type
 
 - **Development & bundling use Bun; shipped plugins run on Node.js 20+.** Users installing a plugin via `agy plugin install ./plugins/<name>` receive only that plugin directory (no `node_modules`, no Bun guaranteed).
 - **Self-contained bundles:** Keep `packages/shared` dev-time only and bundle every plugin script into standalone, zero-external-dependency Node.js ESM under `plugins/<name>/scripts/*.mjs` (`0755`, `#!/usr/bin/env node`) via `Bun.build({ target: "node", format: "esm", packages: "bundle" })`. Register every new plugin entry point in `scripts/build.ts`.
+- **Generated artifacts:** Rebuild and include the changed bundles with the source that produced them. The build also collects licenses for code included in bundles into each plugin's `THIRD_PARTY_NOTICES.txt`; keep generated notices with dependency changes.
 - **Node.js test parity:** Keep Vitest running under Node.js (`bun run test`, preserving the `#!/usr/bin/env node` shebang rather than `--bun`) so tests match the shipped runtime.
 
 ## Antigravity Plugin & Hook Contracts
 
 - **Strict manifest schema:** `plugins/<name>/plugin.json` is validated against `https://antigravity.google/schemas/v1/plugin.json` with `additionalProperties: false`. Keep `name` kebab-case, `suggestedPrompts` to at most 3 items, and `logo` as a relative path inside the plugin.
-- **Root `hooks.json` & relative commands:** Native plugins load `hooks.json` strictly from `<plugin-root>/hooks.json` and execute commands with `<plugin-root>` as `cwd`. Invoke bundled scripts via relative paths (`node ./scripts/<hook>.mjs`). Read `PLUGIN_ROOT` and `PLUGIN_DATA` from `process.env` at runtime—they are not interpolated into the `command` string.
+- **Hook launch:** Register handlers in the plugin root's `hooks.json`. Commands run from the plugin root; invoke bundles as `node ./scripts/<hook>.mjs`. Read plugin environment variables at runtime instead of interpolating them into hook commands.
 - **Event shapes:** `PreToolUse` and `PostToolUse` wrap handlers in `[{ matcher, hooks: [...] }]`; `Stop`, `SessionStart`, `PreInvocation`, and `PostInvocation` take a flat handler array.
-- **Fail-open & loop-safe hooks:** Hook stdin/stdout payloads use camelCase JSON. Enforce short HTTP timeouts (well below the 5s hook timeout) and fail open (`{"decision":"allow"}`, exit `0`) on missing credentials, timeouts, HTTP errors, or invalid JSON. In `Stop` hooks, allow immediately when `continuationActive === true` to prevent infinite loops.
+- **Fail-open hooks:** Read and write camelCase JSON. Keep network timeouts below the host's hook timeout. Exit `0` with `{"decision":"allow"}` on missing credentials, timeouts, HTTP failures, or invalid input. For `PreToolUse`, `allow` delegates to host permissions; it is not automatic approval.
 - **Marketplace validation caveat:** `agy plugin validate --strict ./marketplace.json` only accepts `"type": "archive"` sources with a live `https://` `.zip` URL and `sha256` (it downloads the archive during validation). Validate unpublished plugins directly via `agy plugin validate --strict ./plugins/<name>`.
+
+## Jev Judge Handoff
+
+- **Stop and continuation:** Before changing trigger conditions, read [stop-judge.ts](plugins/jev-judge/src/stop-judge.ts). Real `agy` 1.5.18 emits `NO_TOOL_CALL` and can report `continuationActive: false` after a continuation. Keep the documented `model_stop` alias and the transcript-based guard for a host-authored `Stop hook blocked termination:` step in the same user turn. An incomplete bounded transcript must fail open; a nudge never grants approval.
+- **Missing diagnostics:** If the hook runs but produces no log, check the hook process's environment, not the MCP child's. Workspace launches can leave `PLUGIN_DATA` blank. [config.ts](plugins/jev-judge/src/config.ts) resolves `JEV_JUDGE_DATA_DIR`, then `PLUGIN_DATA`, then the private home-directory fallback. Keep diagnostics metadata-only; the legacy `jev-judge.log` may contain raw commands.
+- **MCP discovery:** The plugin-root [mcp_config.json](plugins/jev-judge/mcp_config.json) expands `${PLUGIN_ROOT}` in server arguments, unlike hook commands. Keep [judge-mcp.ts](plugins/jev-judge/src/judge-mcp.ts) stdio-only with initialization instructions for agy's lazy tool discovery (`instructions.md`). The tool judges only authorized inline content and reports a failed request as an error, not a negative verdict.
+- **System One routing and privacy:** Read [jev-client.ts](packages/shared/src/jev-client.ts) before changing outbound data, verdicts, or gateways. Keep credential redaction and reject redirects. The wire contract is native `POST /v1/systemone`; for Bifrost use the `/typesafe` base prefix, not `/v1/decisions`. See the [plugin README](plugins/jev-judge/README.md) for setup, namespaced slash commands, and smoke prompts.
 
 ## TypeScript 7 Conventions
 
@@ -26,14 +34,12 @@ All source code, comments, JSDoc, skills, docs, and Conventional Commits (`<type
 ## Context Pointers
 
 - **Hook I/O contracts** (adding or modifying any hook): read `packages/shared/src/hook-io.ts`.
-- **TypeSafe Jev API** (calling `POST /v1/systemone` with `Choice` or `Noul` primitives): read `packages/shared/src/jev-client.ts`.
-- **Plugin bundling** (adding a plugin or hook entry point): edit `scripts/build.ts`.
-- **Persistent config & debug logging** (env > `$PLUGIN_DATA/config.json` precedence): reference `plugins/jev-judge/src/config.ts`.
 
 ## Verification Gate
 
-A change is done only when every check passes with zero errors and zero warnings:
+For runtime changes, require all applicable checks to pass without errors or warnings:
 
 1. `bun run build && bun run test && bun run typecheck`
 2. `agy plugin validate --strict ./plugins/<modified-plugin>`
-3. **Standalone smoke check** (whenever bundled scripts change): copy `plugins/<name>` to a temporary directory outside the repo (no `node_modules`) and pipe sample stdin JSON into `node ./scripts/<hook>.mjs`, confirming exit `0` and expected camelCase JSON stdout.
+3. **Standalone bundles:** When bundles change, copy the built plugin outside the repository with no `node_modules`. Exercise affected hook bundles via JSON stdin and the MCP bundle via an MCP client. Confirm Node.js 20+ starts them and returns the expected protocol response.
+4. **Host integration:** When changing discovery, hook dispatch, or Stop behavior, test a fresh `agy` workspace with the plugin under `.agents/plugins/` and an isolated `JEV_JUDGE_DATA_DIR`. Use synthetic data and a local System One fixture for a deterministic continuation; confirm a second model response in the same turn and a continuation-skip log. A normal live-endpoint `allow` proves the request path, not the continuation path.
