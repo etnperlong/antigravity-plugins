@@ -1,0 +1,31 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "lib": ["ES2022"],
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": false,
+    "noImplicitOverride": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "noEmit": true,
+    "baseUrl": ".",
+    "paths": {
+      "@antigravity-plugins/shared": ["packages/shared/src/index.ts"],
+      "@antigravity-plugins/shared/*": ["packages/shared/src/*.ts"]
+    }
+  },
+  "include": [
+    "packages/*/src/**/*.ts",
+    "plugins/*/src/**/*.ts",
+    "plugins/*/tests/**/*.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "plugins/*/scripts/**"
+  ]
+}

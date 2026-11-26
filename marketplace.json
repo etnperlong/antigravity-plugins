@@ -1,0 +1,29 @@
+{
+  "name": "antigravity-plugins",
+  "owner": {
+    "name": "Evans Mike"
+  },
+  "metadata": {
+    "description": "Collection of self-contained plugins for Google Antigravity CLI."
+  },
+  "plugins": [
+    {
+      "name": "jev-judge",
+      "description": "Fast System One shell command guardrail and premature-stop detector powered by TypeSafe AI Jev (jev-latest).",
+      "version": "0.1.0",
+      "source": {
+        "type": "archive",
+        "url": "https://github.com/evans-mike/antigravity-plugins/releases/download/jev-judge-v0.1.0/jev-judge-0.1.0.zip",
+        "sha256": "REPLACE_WITH_RELEASE_ARCHIVE_SHA256"
+      },
+      "keywords": [
+        "jev",
+        "typesafe",
+        "guardrail",
+        "hooks",
+        "safety",
+        "system-one"
+      ]
+    }
+  ]
+}
