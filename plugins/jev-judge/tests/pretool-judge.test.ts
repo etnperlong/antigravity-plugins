@@ -7,20 +7,38 @@ import {
   mapChoiceToPreToolDecision,
 } from "../src/pretool-judge.js";
 
-function makePreToolInput(command: string, lastUserInput = "Run project checks"): PreToolUseInput {
+function makePreToolInput(
+  command: string,
+  opts: { lastUserInput?: string; cwd?: string; cwdArg?: string } = {}
+): PreToolUseInput {
   return {
     hookEventName: "PreToolUse",
-    cwd: "/workspace/project",
-    lastUserInput,
+    cwd: opts.cwd ?? "/workspace/project",
+    lastUserInput: opts.lastUserInput ?? "Run project checks",
     stepIdx: 3,
     toolCall: {
       id: "toolu_01",
       name: "run_command",
-      args: {
-        CommandLine: command,
-      },
+      args: { CommandLine: command, ...(opts.cwdArg === undefined ? {} : { Cwd: opts.cwdArg }) },
     },
   };
+}
+
+function choiceResponse(choice: string, confidence: number): Response {
+  return new Response(
+    JSON.stringify({
+      model: "jev-latest",
+      answers: {
+        command_risk: {
+          type: "choice",
+          choice,
+          confidence,
+          probabilities: { safe: 0.02, needs_confirmation: 0.03, dangerous: 0.95 },
+        },
+      },
+    }),
+    { status: 200 }
+  );
 }
 
 describe("isUnambiguouslyReadOnlyCommand (0ms fast-path)", () => {
@@ -36,8 +54,13 @@ describe("isUnambiguouslyReadOnlyCommand (0ms fast-path)", () => {
       'grep -rn "TODO|FIXME" packages/',
       'find . -name "*.ts" -maxdepth 3',
       "git status",
-      "git diff HEAD~1",
-      "git log --oneline -n 10",
+      "git status --porcelain",
+      "git rev-parse HEAD",
+      "git ls-files src/",
+      "git shortlog -sn",
+      "git stash list",
+      "git tag",
+      'git tag -l "v*"',
       "git branch",
       "git branch -a",
       "git branch -vv",
@@ -73,6 +96,25 @@ describe("isUnambiguouslyReadOnlyCommand (0ms fast-path)", () => {
       "rg --pre ./evil.sh foo",
       "rg --pre=./evil.sh foo",
       "git -c core.fsmonitor=evil status",
+      "git diff --output=stats.txt",
+      "git diff HEAD~1",
+      "git log --oneline -n 10",
+      "git show HEAD",
+      "git blame README.md",
+      "git stash show -p",
+      "git tag -d v1",
+      "git tag -l -d v1",
+      "tree",
+      "tree -o out.txt",
+      "date",
+      "date -s 2026-01-01",
+      "file -C -m /tmp/magic",
+      "find . $PATTERN",
+      'find . "$PATTERN"',
+      'rg "$PRE" src/',
+      "cat ${FILE}",
+      "ls *.ts",
+      "ls {a,b}",
       "git branch -D main",
       "git branch -d feature",
       "git branch new-branch",
@@ -113,14 +155,14 @@ describe("mapChoiceToPreToolDecision", () => {
     });
   });
 
-  it("escalates dangerous to deny above deny threshold, ask between thresholds, allow below ask", () => {
+  it("escalates dangerous to deny above deny threshold, force_ask between thresholds, allow below ask", () => {
     const denied = mapChoiceToPreToolDecision("dangerous", 0.91, thresholds);
     expect(denied.decision).toBe("deny");
     expect(denied.reason).toContain("91%");
 
-    const asked = mapChoiceToPreToolDecision("dangerous", 0.75, thresholds);
-    expect(asked.decision).toBe("ask");
-    expect(asked.reason).toContain("75%");
+    const forced = mapChoiceToPreToolDecision("dangerous", 0.75, thresholds);
+    expect(forced.decision).toBe("force_ask");
+    expect(forced.reason).toContain("75%");
 
     expect(mapChoiceToPreToolDecision("dangerous", 0.5, thresholds)).toEqual({
       decision: "allow",
@@ -140,6 +182,57 @@ describe("evaluatePreToolUse", () => {
     const out = await evaluatePreToolUse(makePreToolInput("git status"), config, client);
     expect(out).toEqual({ decision: "allow" });
     expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it("routes git writers and active expansions to Jev", async () => {
+    const mockFetch = vi.fn(async () => choiceResponse("safe", 0.9));
+    const client = new JevClient({
+      apiKey: "ts_test_key",
+      fetchImpl: mockFetch as unknown as typeof fetch,
+    });
+    const config = loadConfig({ TYPESAFE_API_KEY: "ts_test_key" });
+
+    const commands = ["git diff --output=stats.txt", "git log -p", "tree", "find . $PATTERN"];
+    for (const command of commands) {
+      const out = await evaluatePreToolUse(makePreToolInput(command), config, client);
+      expect(out).toEqual({ decision: "allow" });
+    }
+    expect(mockFetch).toHaveBeenCalledTimes(commands.length);
+  });
+
+  it("sends the documented Cwd arg as Jev state cwd, falling back to the hook cwd", async () => {
+    const bodies: Array<{ state: { cwd: string } }> = [];
+    const mockFetch = vi.fn<typeof fetch>(async (_input, init) => {
+      bodies.push(JSON.parse(String(init?.body)) as { state: { cwd: string } });
+      return choiceResponse("safe", 0.9);
+    });
+    const client = new JevClient({
+      apiKey: "ts_test_key",
+      fetchImpl: mockFetch,
+    });
+    const config = loadConfig({ TYPESAFE_API_KEY: "ts_test_key" });
+
+    await evaluatePreToolUse(
+      makePreToolInput("rm -rf build", { cwdArg: "/repo/sub" }),
+      config,
+      client
+    );
+    await evaluatePreToolUse(makePreToolInput("rm -rf build", { cwdArg: "   " }), config, client);
+    await evaluatePreToolUse(makePreToolInput("rm -rf build", { cwd: "" }), config, client);
+
+    expect(bodies.map((body) => body.state.cwd)).toEqual(["/repo/sub", "/workspace/project", ""]);
+  });
+
+  it("forces an explicit prompt for dangerous commands below the deny threshold", async () => {
+    const client = new JevClient({
+      apiKey: "ts_test_key",
+      fetchImpl: vi.fn(async () => choiceResponse("dangerous", 0.75)) as unknown as typeof fetch,
+    });
+    const config = loadConfig({ TYPESAFE_API_KEY: "ts_test_key" });
+
+    const out = await evaluatePreToolUse(makePreToolInput("npm publish"), config, client);
+    expect(out.decision).toBe("force_ask");
+    expect(out.reason).toContain("75%");
   });
 
   it("invokes Jev for shell-chained commands like `ls && rm -rf /` and blocks dangerous ones", async () => {

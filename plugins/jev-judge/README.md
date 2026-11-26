@@ -4,10 +4,10 @@ A fast, zero-dependency Google Antigravity CLI plugin powered by [TypeSafe AI](h
 
 `jev-judge` adds two low-latency lifecycle hooks to your Antigravity sessions:
 
-1. **`PreToolUse` (`run_command` Smart Guardrail)**: Evaluates non-trivial shell commands using Jev's `Choice` primitive (`safe` / `needs_confirmation` / `dangerous`) with confidence-based escalation to `ask` or `deny`.
-2. **`Stop` (Premature-Stop Detector)**: Inspects the bounded tail of the latest coding turn using Jev's `Noul` primitive to catch unfinished work or unresolved errors before the agent stops prematurely.
+1. **`PreToolUse` (`run_command` Smart Guardrail)**: Evaluates non-trivial shell commands using Jev's `Choice` primitive (`safe` / `needs_confirmation` / `dangerous`) and can request approval or deny execution.
+2. **`Stop` (Premature-Stop Detector)**: Uses Jev's `Noul` primitive to catch unfinished work, including when the assistant promises to act but stops before calling a tool.
 
-Both hooks feature **0ms local fast-paths** for trivial cases and **strict fail-open guarantees** so network hiccups, timeouts, or missing credentials never block your workflow.
+Both hooks skip requests when a local check can decide. They fail open on network errors, timeouts, or missing credentials, leaving Antigravity's permissions in force.
 
 ---
 
@@ -68,22 +68,16 @@ Run `/jev-setup` in chat for an interactive walkthrough, or configure via enviro
 
 ### `PreToolUse` (`scripts/pretool-judge.mjs`)
 
-- **0ms Local Fast-Path**: Commands tokenized as strictly single-command, unambiguously read-only operations (`ls`, `pwd`, `cat`, `head`, `tail`, `rg` without `--pre`, `grep`, `find` without `-delete`/`-exec`/`-ok`, `git status`/`diff`/`log`/`branch` read-only, `which`, `echo` without redirection) return `{"decision":"allow"}` immediately without any HTTP call.
-- **Metacharacter Guard**: Any shell chaining (`&&`, `||`, `;`), pipe (`|`), redirection (`>`, `<`), subshell (`$(...)`, backticks), or backgrounding (`&`) outside single quotes bypasses the fast-path and is evaluated by Jev.
-- **Jev `Choice` Call**: Sends `POST /v1/systemone` with `{ command, cwd, lastUserInput }`:
-  - `safe` -> `{"decision":"allow"}`
-  - `needs_confirmation` (when `confidence >= pretoolAskConfidence`) -> `{"decision":"ask","reason":"..."}`
-  - `dangerous` (when `confidence >= pretoolDenyConfidence`) -> `{"decision":"deny","reason":"..."}` (or `ask` if between `pretoolAskConfidence` and `pretoolDenyConfidence`)
+- **Local Fast-Path**: Recognized simple commands such as `ls`, `cat`, and ordinary `git status` return `{"decision":"allow"}` without a Jev request. Chaining, pipes, redirections, active expansions, and Git diff/log commands bypass this shortcut. The shortcut assumes normal tool and repository configuration; it is not sandboxing.
+- **Jev `Choice` Call**: Sends the command, working directory (preferring `toolCall.args.Cwd`), and latest user input to the configured endpoint.
+  - `safe` or below the ask threshold: `allow` delegates to the next hook or Antigravity's permission policy; it does not auto-approve.
+  - `needs_confirmation` at or above the ask threshold: `ask` respects existing Always Allow grants.
+  - `dangerous` at the ask threshold but below the deny threshold: `force_ask` requires a new approval. At or above the deny threshold: `deny`.
 
 ### `Stop` (`scripts/stop-judge.mjs`)
 
-- **0ms Local Fast-Path & Loop Prevention**: Immediately returns `{"decision":"allow"}` when:
-  - `continuationActive === true` (prevents infinite continuation loops)
-  - `terminationReason !== "NO_TOOL_CALL"`
-  - `fullyIdle === false`
-  - Latest turn in `transcriptPath` contains no file edits or command executions (pure Q&A)
-- **Bounded Tail Read**: Reads at most the trailing 64 KB / 80 lines of `transcriptPath` to keep large sessions fast.
-- **Jev `Noul` Call**: Evaluates whether the agent stopped prematurely; only returns `{"decision":"continue","reason":"..."}` when `noul >= stopContinueProbability` (default `0.80`).
+- **Eligibility**: Judges idle, error-free normal stops (`NO_TOOL_CALL` in agy 1.5.18 and the documented `model_stop`). A readable transcript tail (up to 64 KB / 80 lines) must contain the user turn boundary and final assistant text; no tool call is required. Eligible turns, including text-only answers, send bounded request, response, and tool evidence to the configured endpoint.
+- **Continuation**: Requests another pass only when Jev's premature-stop probability meets the configured threshold (default `0.80`) and its probability that user input or approval is required is below `0.50`. Missing verdicts allow stop. A previous continuation in the same turn (or `continuationActive`) prevents another nudge. A nudge never grants user approval.
 
 ### Reliability & Self-Containment
 

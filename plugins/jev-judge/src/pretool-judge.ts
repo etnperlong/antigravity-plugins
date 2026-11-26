@@ -34,7 +34,6 @@ const ALWAYS_READ_ONLY_COMMANDS = new Set([
   "echo",
   "wc",
   "stat",
-  "file",
   "basename",
   "dirname",
   "realpath",
@@ -42,10 +41,8 @@ const ALWAYS_READ_ONLY_COMMANDS = new Set([
   "uname",
   "whoami",
   "id",
-  "date",
   "true",
   "false",
-  "tree",
   "grep",
   "egrep",
   "fgrep",
@@ -63,17 +60,15 @@ const FIND_UNSAFE_FLAGS = new Set([
   "-fprintf",
 ]);
 
+// `diff`, `log`, `show`, and `blame` are absent: `--output` writes files and an
+// ambient `diff.external` runs programs, so they always go to Jev.
 const GIT_READ_ONLY_SUBCOMMANDS = new Set([
   "status",
-  "diff",
-  "log",
-  "show",
   "rev-parse",
   "ls-files",
   "ls-tree",
   "describe",
   "shortlog",
-  "blame",
 ]);
 
 const GIT_BRANCH_MUTATING_FLAGS = new Set([
@@ -117,8 +112,8 @@ export type CommandRiskChoice = "safe" | "needs_confirmation" | "dangerous";
 
 /**
  * Tokenizes a single simple shell command while rejecting any shell
- * metacharacters, command chaining, redirection, backgrounding, or
- * command substitution.
+ * metacharacters, command chaining, redirection, backgrounding, command
+ * substitution, or unquoted expansions/globs that could expand into flags.
  *
  * Returns `null` if the command contains any complex or unsafe shell syntax.
  */
@@ -136,7 +131,6 @@ export function tokenizeSimpleShellCommand(command: string): string[] | null {
 
   for (let i = 0; i < trimmed.length; i += 1) {
     const ch = trimmed[i]!;
-    const next = i + 1 < trimmed.length ? trimmed[i + 1] : "";
 
     if (inSingle) {
       if (ch === "'") {
@@ -160,15 +154,17 @@ export function tokenizeSimpleShellCommand(command: string): string[] | null {
         inDouble = false;
         continue;
       }
-      // Reject command substitution inside double quotes.
-      if (ch === "`" || (ch === "$" && next === "(")) {
+      // Reject expansions inside double quotes: they stay one word, but the
+      // expanded value can still turn into a flag.
+      if (ch === "$" || ch === "`") {
         return null;
       }
       current += ch;
       continue;
     }
 
-    // Unquoted mode: reject any metacharacters, pipes, redirections, subshells, or newlines.
+    // Unquoted mode: reject any metacharacters, pipes, redirections, subshells,
+    // newlines, and expansions/globs whose expanded text could become a flag.
     if (
       ch === ";" ||
       ch === "&" ||
@@ -178,12 +174,14 @@ export function tokenizeSimpleShellCommand(command: string): string[] | null {
       ch === "(" ||
       ch === ")" ||
       ch === "`" ||
+      ch === "$" ||
+      ch === "*" ||
+      ch === "?" ||
+      ch === "[" ||
+      ch === "{" ||
       ch === "\n" ||
       ch === "\r"
     ) {
-      return null;
-    }
-    if (ch === "$" && next === "(") {
       return null;
     }
 
@@ -337,7 +335,8 @@ function isReadOnlyGit(args: string[]): boolean {
   }
 
   if (subcommand === "tag") {
-    return rest.length === 0 || rest.includes("-l") || rest.includes("--list");
+    const listing = rest.length === 0 || rest.includes("-l") || rest.includes("--list");
+    return listing && rest.every((arg) => arg === "-l" || arg === "--list" || !arg.startsWith("-"));
   }
 
   if (subcommand === "remote") {
@@ -349,7 +348,7 @@ function isReadOnlyGit(args: string[]): boolean {
   }
 
   if (subcommand === "stash") {
-    return rest[0] === "list" || rest[0] === "show";
+    return rest[0] === "list";
   }
 
   return false;
@@ -424,8 +423,8 @@ export function mapChoiceToPreToolDecision(
     }
     if (confidence >= thresholds.pretoolAskConfidence) {
       return {
-        decision: "ask",
-        reason: `Jev Judge flagged this command as potentially dangerous (${pct}% confidence). Confirm before running.`,
+        decision: "force_ask",
+        reason: `Jev Judge flagged this command as potentially dangerous (${pct}% confidence). Explicit confirmation is required; cached approvals do not apply.`,
       };
     }
     return { decision: "allow" };
@@ -442,6 +441,20 @@ export function mapChoiceToPreToolDecision(
   }
 
   return { decision: "allow" };
+}
+
+/**
+ * Resolves the working directory from the `run_command` tool's documented
+ * `Cwd` arg, falling back to the hook's top-level `cwd`.
+ */
+function extractWorkingDirectory(input: PreToolUseInput): string {
+  const args = input.toolCall?.args;
+  for (const value of [args?.Cwd, input.cwd]) {
+    if (typeof value === "string" && value.trim().length > 0) {
+      return value;
+    }
+  }
+  return "";
 }
 
 /**
@@ -485,7 +498,7 @@ export async function evaluatePreToolUse(
 
   const state = {
     command: truncateText(command, MAX_COMMAND_CHARS),
-    cwd: input.cwd ?? "",
+    cwd: extractWorkingDirectory(input),
     lastUserInput: truncateText(input.lastUserInput, MAX_USER_INPUT_CHARS),
   };
 

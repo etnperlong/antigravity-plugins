@@ -56,24 +56,27 @@ function makeCodingTranscript(): string {
   ]);
 }
 
-function makePureQaTranscript(): string {
+function makeTextOnlyTranscript(request: string, response: string, afterResponse: object[] = []): string {
   return writeTranscript([
     {
       step_index: 0,
       type: "USER_INPUT",
-      content: "What does the Noul primitive in TypeSafe Jev return?",
+      source: "USER_EXPLICIT",
+      content: `<USER_REQUEST>\n${request}\n</USER_REQUEST>\n<ADDITIONAL_METADATA>not part of the request</ADDITIONAL_METADATA>`,
     },
-    {
-      step_index: 1,
-      type: "PLANNER_RESPONSE",
-      tool_calls: [{ name: "read_file", args: { Path: "/workspace/README.md" } }],
-    },
-    {
-      step_index: 2,
-      type: "PLANNER_RESPONSE",
-      response: "Noul returns a calibrated probability between 0 and 1.",
-    },
+    { step_index: 1, type: "PLANNER_RESPONSE", source: "MODEL", status: "DONE", content: response },
+    ...afterResponse,
   ]);
+}
+
+function judgeResult(premature: number, waiting: number | undefined) {
+  return Response.json({
+    model: "jev-latest",
+    answers: {
+      stopped_prematurely: { type: "noul", noul: premature },
+      ...(waiting === undefined ? {} : { waiting_for_user: { type: "noul", noul: waiting } }),
+    },
+  });
 }
 
 function makeStopInput(overrides: Partial<StopInput> = {}): StopInput {
@@ -85,7 +88,6 @@ function makeStopInput(overrides: Partial<StopInput> = {}): StopInput {
     error: "",
     fullyIdle: true,
     continuationActive: false,
-    lastUserInput: "Implement feature X and run npm test until all tests pass.",
     ...overrides,
   };
 }
@@ -112,7 +114,7 @@ describe("Stop hook fast-paths and loop prevention", () => {
     expect(mockFetch).not.toHaveBeenCalled();
   });
 
-  it("bypasses Jev for non-NO_TOOL_CALL termination reasons and non-idle states", async () => {
+  it("bypasses Jev for non-normal termination reasons and non-idle states", async () => {
     const mockFetch = vi.fn();
     const client = new JevClient({
       apiKey: "ts_test_key",
@@ -121,7 +123,7 @@ describe("Stop hook fast-paths and loop prevention", () => {
     const config = loadConfig({ TYPESAFE_API_KEY: "ts_test_key" });
     const transcriptPath = makeCodingTranscript();
 
-    for (const reason of ["MAX_INVOCATIONS", "ERROR", "USER_CANCELED", "TERMINAL_STEP_TYPE"]) {
+    for (const reason of ["MAX_INVOCATIONS", "ERROR", "USER_CANCELED", "TERMINAL_STEP_TYPE", "max_steps_exceeded", "error"]) {
       const out = await evaluateStop(
         makeStopInput({ terminationReason: reason, transcriptPath }),
         config,
@@ -139,41 +141,43 @@ describe("Stop hook fast-paths and loop prevention", () => {
     expect(mockFetch).not.toHaveBeenCalled();
   });
 
-  it("bypasses Jev for pure Q&A turns with no file edits or command executions", async () => {
-    const mockFetch = vi.fn();
-    const client = new JevClient({
-      apiKey: "ts_test_key",
-      fetchImpl: mockFetch as unknown as typeof fetch,
-    });
+  it("allows a second Stop in the same user turn even when agy reports continuationActive false", async () => {
+    const mockFetch = vi.fn(async () => judgeResult(0.99, 0.01));
+    const client = new JevClient({ apiKey: "ts_test_key", fetchImpl: mockFetch });
     const config = loadConfig({ TYPESAFE_API_KEY: "ts_test_key" });
+    const transcriptPath = makeTextOnlyTranscript("Fix the tests", "I'll fix them now.", [
+      {
+        step_index: 2,
+        type: "SYSTEM_MESSAGE",
+        source: "SYSTEM",
+        content: `The following is a <SYSTEM_MESSAGE> not actually sent by the user. It is provided by the system as important information to pay attention to.\n\n<SYSTEM_MESSAGE>\nStop hook blocked termination: ${PREMATURE_STOP_REASON}\n</SYSTEM_MESSAGE>`,
+      },
+      { step_index: 3, type: "PLANNER_RESPONSE", source: "MODEL", content: "I'll try again." },
+    ]);
 
-    const out = await evaluateStop(
-      makeStopInput({ transcriptPath: makePureQaTranscript() }),
-      config,
-      client
-    );
+    expect(await evaluateStop(makeStopInput({ transcriptPath, continuationActive: false }), config, client))
+      .toEqual({ decision: "allow" });
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
 
-    expect(out).toEqual({ decision: "allow" });
+  it("does not mistake a truncated transcript for a fresh user turn", async () => {
+    const mockFetch = vi.fn(async () => judgeResult(0.99, 0.01));
+    const client = new JevClient({ apiKey: "ts_test_key", fetchImpl: mockFetch });
+    const config = loadConfig({ TYPESAFE_API_KEY: "ts_test_key" });
+    const transcriptPath = makeTextOnlyTranscript("Fix the tests", "I'll fix them now.", [
+      ...Array.from({ length: 80 }, () => ({ type: "GENERIC", content: "Tool output" })),
+      { type: "PLANNER_RESPONSE", content: "I'll try again." },
+    ]);
+
+    expect(await evaluateStop(makeStopInput({ transcriptPath, lastUserInput: "Fix the tests" }), config, client))
+      .toEqual({ decision: "allow" });
     expect(mockFetch).not.toHaveBeenCalled();
   });
 });
 
 describe("Stop hook Jev Noul premature-stop detection", () => {
   it("returns continue with reason when Jev Noul probability meets high-confidence threshold", async () => {
-    const mockFetch: typeof fetch = vi.fn(async () => {
-      return new Response(
-        JSON.stringify({
-          model: "jev-latest",
-          answers: {
-            stopped_prematurely: {
-              type: "noul",
-              noul: 0.89,
-            },
-          },
-        }),
-        { status: 200 }
-      );
-    });
+    const mockFetch = vi.fn(async () => judgeResult(0.89, 0.04));
 
     const client = new JevClient({ apiKey: "ts_test_key", fetchImpl: mockFetch });
     const config = loadConfig({ TYPESAFE_API_KEY: "ts_test_key" });
@@ -191,21 +195,39 @@ describe("Stop hook Jev Noul premature-stop detection", () => {
     });
   });
 
-  it("allows stop when Jev Noul probability is below threshold", async () => {
-    const mockFetch: typeof fetch = vi.fn(async () => {
-      return new Response(
-        JSON.stringify({
-          model: "jev-latest",
-          answers: {
-            stopped_prematurely: {
-              type: "noul",
-              noul: 0.42,
-            },
-          },
-        }),
-        { status: 200 }
-      );
+  it.each(["NO_TOOL_CALL", "model_stop"])("judges a promise to act before any tool ran (%s)", async (terminationReason) => {
+    const mockFetch = vi.fn<typeof fetch>(async () => judgeResult(0.94, 0.03));
+    const client = new JevClient({ apiKey: "ts_test_key", fetchImpl: mockFetch });
+    const config = loadConfig({ TYPESAFE_API_KEY: "ts_test_key" });
+    const transcriptPath = makeTextOnlyTranscript("Fix the failing test", "I'll run the test now.");
+
+    expect(await evaluateStop(makeStopInput({ transcriptPath, terminationReason }), config, client))
+      .toEqual({ decision: "continue", reason: PREMATURE_STOP_REASON });
+    const body = JSON.parse(mockFetch.mock.calls[0]![1]?.body as string);
+    expect(body.state).toEqual({
+      lastUserInput: "Fix the failing test",
+      recentTools: [],
+      finalAssistantResponse: "I'll run the test now.",
     });
+  });
+
+  it.each([
+    ["Publish the release after I approve", "The draft is ready. Do you approve publishing?", 0.99, 0.92],
+    ["What does Noul return?", "It returns a probability.", 0.04, 0.03],
+    ["Fix the failing test", "I'll run it now.", 0.96, undefined],
+  ] as const)("allows a normal or uncertain stop for %s", async (request, reply, premature, waiting) => {
+    const client = new JevClient({
+      apiKey: "ts_test_key",
+      fetchImpl: vi.fn(async () => judgeResult(premature, waiting)),
+    });
+    const config = loadConfig({ TYPESAFE_API_KEY: "ts_test_key" });
+    const transcriptPath = makeTextOnlyTranscript(request, reply);
+
+    expect(await evaluateStop(makeStopInput({ transcriptPath }), config, client)).toEqual({ decision: "allow" });
+  });
+
+  it("allows stop when Jev Noul probability is below threshold", async () => {
+    const mockFetch = vi.fn(async () => judgeResult(0.42, 0.08));
 
     const client = new JevClient({ apiKey: "ts_test_key", fetchImpl: mockFetch });
     const config = loadConfig({ TYPESAFE_API_KEY: "ts_test_key" });
@@ -242,7 +264,7 @@ describe("Stop hook Jev Noul premature-stop detection", () => {
 
     const summary = extractLatestTurnFromLines(tail);
     expect(summary.userPrompt).toBe("Refactor auth module");
-    expect(summary.hasCodingActions).toBe(true);
+    expect(summary.toolActivities).toEqual(["write_file(path=/repo/auth.ts)"]);
     expect(summary.finalAssistantResponse).toBe("Done refactoring auth.ts.");
   });
 
