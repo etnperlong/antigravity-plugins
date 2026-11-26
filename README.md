@@ -28,11 +28,12 @@ bun run validate
 
 ## Releasing a Plugin
 
-`marketplace.json` points each plugin at a GitHub release archive. Build the archive from the committed plugin directory so its contents and file modes match the repository:
+`marketplace.json` points each plugin at a GitHub release archive. Build the archive from the committed plugin directory. Pinning the timestamp to the plugin's last commit makes the archive byte-for-byte reproducible, so `marketplace.json` changes do not alter its hash:
 
 ```bash
 mkdir -p dist
-git archive --format=zip -o dist/jev-judge-0.1.0.zip HEAD:plugins/jev-judge -- ':!src' ':!tests'
+git archive --format=zip --mtime="$(git log -1 --format=%cI -- plugins/jev-judge)" \
+  -o dist/jev-judge-0.1.0.zip HEAD:plugins/jev-judge -- ':!src' ':!tests'
 agy plugin validate --strict dist/jev-judge-0.1.0.zip
 sha256sum dist/jev-judge-0.1.0.zip
 ```

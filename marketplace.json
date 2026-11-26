@@ -14,7 +14,7 @@
       "source": {
         "type": "archive",
         "url": "https://github.com/etnperlong/antigravity-plugins/releases/download/jev-judge-v0.1.0/jev-judge-0.1.0.zip",
-        "sha256": "REPLACE_WITH_RELEASE_ARCHIVE_SHA256"
+        "sha256": "bc360c4bf74958ebf58c2ca1a1a3b0ba3b72c5a4acd7788cc6f177b18d204cc2"
       },
       "keywords": [
         "jev",
