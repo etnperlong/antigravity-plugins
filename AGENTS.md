@@ -18,6 +18,7 @@ All source code, comments, JSDoc, skills, docs, and Conventional Commits (`<type
 - **Event shapes:** `PreToolUse` and `PostToolUse` wrap handlers in `[{ matcher, hooks: [...] }]`; `Stop`, `SessionStart`, `PreInvocation`, and `PostInvocation` take a flat handler array.
 - **Fail-open hooks:** Read and write camelCase JSON. Keep network timeouts below the host's hook timeout. Exit `0` with `{"decision":"allow"}` on missing credentials, timeouts, HTTP failures, or invalid input. For `PreToolUse`, `allow` delegates to host permissions; it is not automatic approval.
 - **Marketplace validation caveat:** `agy plugin validate --strict ./marketplace.json` only accepts `"type": "archive"` sources with a live `https://` `.zip` URL and `sha256` (it downloads the archive during validation). Validate unpublished plugins directly via `agy plugin validate --strict ./plugins/<name>`.
+- **Distribution:** `agy` 1.5.18 installs `<plugin>@<marketplace>` only from Google's `antigravity-plugins-official` and `antigravity-plugins-partners` catalogs; any other marketplace fails with `unknown marketplace`. `marketplace.json` therefore serves validation only. Users install from the release zip or from the `dist` branch (`agy plugin install https://github.com/<owner>/<repo>/tree/dist/plugins/<name>`), which the release workflow updates. Installing from `main` yields a plugin without `scripts/`.
 
 ## Jev Judge Handoff
 

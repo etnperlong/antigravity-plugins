@@ -14,7 +14,15 @@ Both hooks skip requests when a local check can decide. They fail open on networ
 
 ## Installation
 
-**From a release (recommended, no Bun needed):** Download `jev-judge-<version>.zip` from the [releases page](https://github.com/etnperlong/antigravity-plugins/releases), extract it, and install the extracted directory:
+**From GitHub (recommended):** Install the latest release from the `dist` branch, which holds each plugin exactly as released:
+
+```bash
+agy plugin install https://github.com/etnperlong/antigravity-plugins/tree/dist/plugins/jev-judge
+```
+
+Do not install from `main`: it has no built `scripts/`, so the hooks and MCP server would not run. Antigravity cannot install from third-party marketplaces yet, so `jev-judge@antigravity-plugins` does not work.
+
+**From a release archive:** Download `jev-judge-<version>.zip` from the [releases page](https://github.com/etnperlong/antigravity-plugins/releases), extract it, and install the extracted directory:
 
 ```bash
 unzip jev-judge-<version>.zip -d jev-judge

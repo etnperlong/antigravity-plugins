@@ -14,7 +14,7 @@ Every directory under `plugins/<name>/` is a **100% self-contained Antigravity p
 
 - Shared utilities live in `packages/shared/` at development time and are bundled directly into each plugin's `scripts/*.mjs` at build time via `Bun.build` (targeting Node.js 22+ ESM). The bundles are build output: they are not committed and ship in the release archives.
 - Built plugin scripts have **zero external runtime dependencies**, target Node.js 22+, and carry executable permissions (`0755`), so an installed plugin needs neither Bun nor `node_modules`.
-- `marketplace.json` catalogs all plugins for `agy plugin validate`.
+- Each release is published as a GitHub release archive and copied to the `dist` branch, which is the branch to install from. `agy` cannot install from third-party marketplaces yet, so `marketplace.json` is used for `agy plugin validate` only.
 
 ## Development
 

@@ -10,10 +10,10 @@
     {
       "name": "jev-judge",
       "description": "Fast System One shell command guardrail and premature-stop detector powered by TypeSafe AI Jev (jev-latest).",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "source": {
         "type": "archive",
-        "url": "https://github.com/etnperlong/antigravity-plugins/releases/download/jev-judge-v0.1.0/jev-judge-0.1.0.zip",
+        "url": "https://github.com/etnperlong/antigravity-plugins/releases/download/jev-judge-v0.1.1/jev-judge-0.1.1.zip",
         "sha256": "2e3549330920b7f27e24307c19bc190da28d89ecec362789783f2bf8eb2dead8"
       },
       "keywords": [

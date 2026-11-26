@@ -52,7 +52,7 @@ Maintainers publish each plugin separately. Pushing a tag named `<plugin>-v<vers
    git push origin <plugin>-v<version>
    ```
 
-After the release is published, `bun run validate:marketplace` downloads the archive and checks it against the recorded hash.
+After publishing the release, the workflow copies the released plugin to the `dist` branch, which users install from. Then `bun run validate:marketplace` downloads the archive and checks it against the recorded hash.
 
 ## License
 

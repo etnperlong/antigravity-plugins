@@ -2,7 +2,7 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "jev-judge",
   "displayName": "Jev Judge",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "TypeSafe Jev guardrails for shell commands and premature stops, plus an on-demand MCP tool for structured judgments.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [

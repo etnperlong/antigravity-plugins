@@ -16,6 +16,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    concurrency: release-dist # serialize pushes to the dist branch
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -62,3 +63,35 @@ jobs:
           TITLE: ${{ steps.archive.outputs.plugin }} ${{ steps.archive.outputs.version }}
           ZIP: ${{ steps.archive.outputs.zip }}
         run: gh release create "$TAG" "$ZIP" --verify-tag --title "$TITLE" --generate-notes
+      # `agy plugin install <github-url>` clones the repository, and main has no build output,
+      # so the dist branch carries each plugin exactly as released.
+      - name: Publish the plugin to the dist branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PLUGIN: ${{ steps.archive.outputs.plugin }}
+          VERSION: ${{ steps.archive.outputs.version }}
+          ZIP: ${{ steps.archive.outputs.zip }}
+          GIT_AUTHOR_NAME: github-actions[bot]
+          GIT_AUTHOR_EMAIL: 41898283+github-actions[bot]@users.noreply.github.com
+          GIT_COMMITTER_NAME: github-actions[bot]
+          GIT_COMMITTER_EMAIL: 41898283+github-actions[bot]@users.noreply.github.com
+        run: |
+          set -euo pipefail
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          tree="$RUNNER_TEMP/dist-branch"
+          if git ls-remote --exit-code --heads origin dist >/dev/null; then
+            git fetch --depth=1 origin dist
+            git worktree add --detach "$tree" FETCH_HEAD
+          else
+            git worktree add --orphan -b dist "$tree"
+          fi
+          rm -rf "$tree/plugins/$PLUGIN"
+          mkdir -p "$tree/plugins/$PLUGIN"
+          unzip -q "$ZIP" -d "$tree/plugins/$PLUGIN"
+          git -C "$tree" add -A
+          if git -C "$tree" diff --cached --quiet; then
+            echo "dist already has $PLUGIN $VERSION"
+          else
+            git -C "$tree" commit -q -m "release: $PLUGIN $VERSION"
+            git -C "$tree" -c http.extraheader="$auth" push origin HEAD:refs/heads/dist
+          fi
