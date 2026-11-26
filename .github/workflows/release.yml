@@ -1,0 +1,60 @@
+name: Release
+
+on:
+  push:
+    tags: ["*-v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    needs: ci
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the archive mtime comes from the plugin's last commit
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: Build archive and verify it against the manifests
+        id: archive
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          plugin="${TAG%-v*}"
+          version="${TAG##*-v}"
+          manifest="plugins/$plugin/plugin.json"
+          test -f "$manifest" || { echo "::error::No plugin named '$plugin' for tag $TAG"; exit 1; }
+          actual="$(jq -r .version "$manifest")"
+          test "$actual" = "$version" || { echo "::error::$manifest has version $actual, tag says $version"; exit 1; }
+
+          read -r sha zip < <(scripts/release-archive.sh "$plugin")
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$TAG/$plugin-$version.zip"
+          entry="$(jq -c --arg p "$plugin" '.plugins[] | select(.name == $p)' marketplace.json)"
+          for check in "version:$version" "source.url:$url" "source.sha256:$sha"; do
+            field="${check%%:*}" want="${check#*:}"
+            got="$(jq -r ".$field" <<<"$entry")"
+            test "$got" = "$want" || { echo "::error::marketplace.json $plugin.$field is '$got', expected '$want'"; exit 1; }
+          done
+          {
+            echo "plugin=$plugin"
+            echo "version=$version"
+            echo "zip=$zip"
+          } >> "$GITHUB_OUTPUT"
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          TITLE: ${{ steps.archive.outputs.plugin }} ${{ steps.archive.outputs.version }}
+          ZIP: ${{ steps.archive.outputs.zip }}
+        run: gh release create "$TAG" "$ZIP" --verify-tag --title "$TITLE" --generate-notes

@@ -26,19 +26,7 @@ bun run typecheck
 bun run validate
 ```
 
-## Releasing a Plugin
-
-`marketplace.json` points each plugin at a GitHub release archive. Build the archive from the committed plugin directory. Pinning the timestamp to the plugin's last commit makes the archive byte-for-byte reproducible, so `marketplace.json` changes do not alter its hash:
-
-```bash
-mkdir -p dist
-git archive --format=zip --mtime="$(git log -1 --format=%cI -- plugins/jev-judge)" \
-  -o dist/jev-judge-0.1.0.zip HEAD:plugins/jev-judge -- ':!src' ':!tests'
-agy plugin validate --strict dist/jev-judge-0.1.0.zip
-sha256sum dist/jev-judge-0.1.0.zip
-```
-
-Set `source.sha256` in `marketplace.json` to that hash, then upload the same file as the asset of the `jev-judge-v0.1.0` GitHub release. `bun run validate:marketplace` downloads the archive, so it passes only after the release is public.
+See [CONTRIBUTING.md](./CONTRIBUTING.md) for the contribution and release process, and [SECURITY.md](./SECURITY.md) to report a vulnerability.
 
 ## License
 
