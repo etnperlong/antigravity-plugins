@@ -35,8 +35,8 @@ Run `/jev-setup` in chat for an interactive walkthrough, or configure via enviro
 ### Priority Order
 
 1. **Environment variables** (highest priority):
-   - `TYPESAFE_API_KEY` — Your TypeSafe AI API key (`https://console.typesafe.ai/keys`)
-   - `TYPESAFE_BASE_URL` — Custom API gateway or endpoint (default: `https://api.typesafe.ai`)
+   - `TYPESAFE_API_KEY` — Your [TypeSafe API key](https://console.typesafe.ai/keys), or the bearer token for a custom gateway
+   - `TYPESAFE_BASE_URL` — Optional System One base URL (default: `https://api.typesafe.ai`)
    - `JEV_MODEL` — System One model alias (default: `jev-latest`)
    - `JEV_TIMEOUT_MS` — Request timeout in milliseconds (default: `2000`)
    - `JEV_JUDGE_DISABLED` — Set to `1` or `true` to disable both hooks and judge calls
@@ -62,6 +62,29 @@ Run `/jev-setup` in chat for an interactive walkthrough, or configure via enviro
   }
 }
 ```
+
+### Optional: Route Through a Third-Party Gateway
+
+If neither `TYPESAFE_BASE_URL` nor `baseUrl` is set, both hooks and the `judge` MCP tool use the official TypeSafe API at `https://api.typesafe.ai`. A custom gateway must expose the native System One request and response format and accept bearer authentication; an OpenAI-compatible endpoint alone is not enough.
+
+**Bifrost example** ([native TypeSafe integration](https://docs.getbifrost.ai/integrations/typesafe-sdk)): Configure your upstream TypeSafe API key on the Bifrost `typesafe` provider. If Bifrost authentication is enabled, use its virtual key as the plugin credential. In the shell that launches `agy`:
+
+```bash
+export TYPESAFE_BASE_URL="https://bifrost.example.com/typesafe"
+read -rsp "Bifrost virtual key: " TYPESAFE_API_KEY; printf '\n'
+export TYPESAFE_API_KEY
+```
+
+Alternatively, merge these fields into `$PLUGIN_DATA/config.json` and keep the file private. Environment variables override the file. Restart Antigravity after changing the configuration so the MCP server picks it up.
+
+```json
+{
+  "baseUrl": "https://bifrost.example.com/typesafe",
+  "apiKey": "<Bifrost virtual key>"
+}
+```
+
+The plugin sends `POST https://bifrost.example.com/typesafe/v1/systemone`. Use the final URL (redirects are not followed), not Bifrost’s `/v1/decisions` route, which uses a different API format. The default model remains `jev-latest`.
 
 ### Diagnostics and Privacy
 
