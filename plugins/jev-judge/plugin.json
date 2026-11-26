@@ -1,0 +1,25 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "jev-judge",
+  "displayName": "Jev Judge",
+  "version": "0.1.0",
+  "description": "Fast System One shell command guardrail and premature-stop detector powered by TypeSafe AI Jev (jev-latest).",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "/jev-setup Configure my TypeSafe API key and confidence thresholds",
+    "Explain how Jev Judge classifies shell commands before execution",
+    "Check whether Jev Judge debug logging is enabled for this workspace"
+  ],
+  "author": {
+    "name": "Evans Mike"
+  },
+  "license": "MIT",
+  "keywords": [
+    "jev",
+    "typesafe",
+    "guardrail",
+    "hooks",
+    "safety",
+    "system-one"
+  ]
+}
