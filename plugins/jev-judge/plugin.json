@@ -1,0 +1,25 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "jev-judge",
+  "displayName": "Jev Judge",
+  "version": "0.1.1",
+  "description": "TypeSafe Jev guardrails for shell commands and premature stops, plus an on-demand MCP tool for structured judgments.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "/jev-judge:jev-setup Configure my TypeSafe API key and confidence thresholds",
+    "Use Jev Judge to classify a sample test result",
+    "Check whether Jev Judge debug logging is enabled for this workspace"
+  ],
+  "author": {
+    "name": "Evans Mike"
+  },
+  "license": "MIT",
+  "keywords": [
+    "jev",
+    "typesafe",
+    "guardrail",
+    "hooks",
+    "safety",
+    "system-one"
+  ]
+}
