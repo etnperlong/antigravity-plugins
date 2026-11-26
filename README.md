@@ -6,7 +6,7 @@ A TypeScript monorepo of self-contained plugins for Google Antigravity CLI.
 
 | Plugin | Description | Path |
 | --- | --- | --- |
-| [`jev-judge`](./plugins/jev-judge/README.md) | System One shell command guardrail (`PreToolUse`) and premature-stop detector (`Stop`) powered by TypeSafe AI Jev (`jev-latest`). | `./plugins/jev-judge` |
+| [`jev-judge`](./plugins/jev-judge/README.md) | Jev shell command guardrail, premature-stop detector, and on-demand MCP judgment tool. | `./plugins/jev-judge` |
 
 ## Architecture
 

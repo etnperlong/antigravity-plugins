@@ -1,6 +1,9 @@
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { JevClient, type PreToolUseInput } from "@antigravity-plugins/shared";
-import { loadConfig } from "../src/config.js";
+import { DIAGNOSTICS_LOG_FILENAME, loadConfig } from "../src/config.js";
 import {
   evaluatePreToolUse,
   isUnambiguouslyReadOnlyCommand,
@@ -278,5 +281,108 @@ describe("evaluatePreToolUse", () => {
       errorClient
     );
     expect(out2).toEqual({ decision: "allow" });
+  });
+
+  it("redacts configured credentials before truncating state and logs metadata only", async () => {
+    const secret = "skliveabc123";
+    const dir = mkdtempSync(path.join(tmpdir(), "jev-judge-pretool-diag-"));
+    try {
+      const config = loadConfig({
+        PLUGIN_DATA: dir,
+        TYPESAFE_API_KEY: secret,
+        JEV_JUDGE_DEBUG: "1",
+      });
+      let body: { state: { command: string; lastUserInput: string } } | undefined;
+      const client = new JevClient({
+        apiKey: secret,
+        fetchImpl: vi.fn<typeof fetch>(async (_input, init) => {
+          body = JSON.parse(String(init?.body));
+          return Response.json({
+            model: "jev-latest",
+            usage: { input_tokens: 12, output_tokens: 3 },
+            answers: {
+              command_risk: {
+                type: "choice",
+                choice: "dangerous",
+                confidence: 0.9,
+                probabilities: { safe: 0.02, needs_confirmation: 0.08, dangerous: 0.9 },
+              },
+            },
+          });
+        }),
+      });
+
+      const command = `curl -H "Authorization: Bearer ${secret}" https://example.test/run`;
+      const out = await evaluatePreToolUse(
+        makePreToolInput(command, { lastUserInput: `deploy with ${secret}` }),
+        config,
+        client
+      );
+
+      expect(out.decision).toBe("deny");
+      expect(body?.state.command).not.toContain(secret);
+      expect(body?.state.lastUserInput).not.toContain(secret);
+
+      const raw = readFileSync(path.join(dir, DIAGNOSTICS_LOG_FILENAME), "utf8");
+      expect(raw).not.toContain(secret);
+      expect(raw).not.toContain("curl");
+      expect(raw).not.toContain("example.test");
+      expect(raw).not.toContain("deploy with");
+
+      const entry = JSON.parse(raw.trim());
+      expect(entry).toMatchObject({
+        event: "pretool.jev_decision",
+        choice: "dangerous",
+        decision: "deny",
+        model: "jev-latest",
+        usage: { input_tokens: 12, output_tokens: 3 },
+      });
+      expect(typeof entry.latencyMs).toBe("number");
+      expect(entry.command).toBeUndefined();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("logs a stable failure code without provider text or request content", async () => {
+    const secret = "skliveabc123";
+    const dir = mkdtempSync(path.join(tmpdir(), "jev-judge-pretool-diag-"));
+    try {
+      const config = loadConfig({
+        PLUGIN_DATA: dir,
+        TYPESAFE_API_KEY: secret,
+        JEV_JUDGE_DEBUG: "1",
+      });
+      const client = new JevClient({
+        apiKey: secret,
+        fetchImpl: vi.fn(
+          async () =>
+            new Response(`Internal Error ${secret} https://api.typesafe.ai/v1/systemone`, {
+              status: 500,
+            })
+        ),
+      });
+
+      const out = await evaluatePreToolUse(
+        makePreToolInput(`rm -rf ${secret}`),
+        config,
+        client
+      );
+
+      expect(out).toEqual({ decision: "allow" });
+      const raw = readFileSync(path.join(dir, DIAGNOSTICS_LOG_FILENAME), "utf8");
+      expect(raw).not.toContain(secret);
+      expect(raw).not.toContain("Internal Error");
+      expect(raw).not.toContain("api.typesafe.ai");
+      expect(raw).not.toContain("rm -rf");
+      expect(JSON.parse(raw.trim())).toMatchObject({
+        event: "pretool.jev_error_fail_open",
+        decision: "allow",
+        code: "http",
+        status: 500,
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

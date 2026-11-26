@@ -18,6 +18,7 @@ import {
   extractCommandLine,
   JevClient,
   readHookInput,
+  redactJevText,
   writeHookOutput,
   type PreToolUseInput,
   type PreToolUseOutput,
@@ -468,22 +469,32 @@ export async function evaluatePreToolUse(
   config: JevJudgeConfig,
   clientOverride?: JevClient
 ): Promise<PreToolUseOutput> {
-  if (!input || config.disabled || !config.hooks.pretool) {
+  if (!input) {
+    logDebug(config, "pretool.skip_missing_input", { decision: "allow" });
+    return { decision: "allow" };
+  }
+
+  if (config.disabled || !config.hooks.pretool) {
+    logDebug(config, "pretool.skip_disabled", { decision: "allow" });
     return { decision: "allow" };
   }
 
   const command = extractCommandLine(input);
   if (!command) {
+    logDebug(config, "pretool.skip_no_command", { decision: "allow" });
     return { decision: "allow" };
   }
 
   if (isUnambiguouslyReadOnlyCommand(command)) {
-    logDebug(config, "pretool.fast_path_allow", { command });
+    logDebug(config, "pretool.fast_path_allow", { decision: "allow" });
     return { decision: "allow" };
   }
 
   if (!config.apiKey && !clientOverride) {
-    logDebug(config, "pretool.missing_api_key_fail_open", { command });
+    logDebug(config, "pretool.missing_api_key_fail_open", {
+      decision: "allow",
+      code: "missing_api_key",
+    });
     return { decision: "allow" };
   }
 
@@ -497,9 +508,12 @@ export async function evaluatePreToolUse(
     });
 
   const state = {
-    command: truncateText(command, MAX_COMMAND_CHARS),
+    command: truncateText(redactJevText(command, config.apiKey), MAX_COMMAND_CHARS),
     cwd: extractWorkingDirectory(input),
-    lastUserInput: truncateText(input.lastUserInput, MAX_USER_INPUT_CHARS),
+    lastUserInput: truncateText(
+      redactJevText(input.lastUserInput ?? "", config.apiKey),
+      MAX_USER_INPUT_CHARS
+    ),
   };
 
   const result = await client.askChoice<CommandRiskChoice>(
@@ -520,8 +534,8 @@ export async function evaluatePreToolUse(
 
   if (!result.ok) {
     logDebug(config, "pretool.jev_error_fail_open", {
-      command,
-      error: result.error,
+      decision: "allow",
+      code: result.code,
       status: result.status,
       latencyMs: result.latencyMs,
     });
@@ -535,11 +549,12 @@ export async function evaluatePreToolUse(
   );
 
   logDebug(config, "pretool.jev_decision", {
-    command,
     choice: result.data.choice,
     confidence: result.data.confidence,
     probabilities: result.data.probabilities,
     decision: decision.decision,
+    model: result.model,
+    usage: result.usage,
     latencyMs: result.latencyMs,
   });
 

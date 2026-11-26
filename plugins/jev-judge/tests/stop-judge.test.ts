@@ -1,9 +1,9 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { JevClient, type StopInput } from "@antigravity-plugins/shared";
-import { loadConfig } from "../src/config.js";
+import { DIAGNOSTICS_LOG_FILENAME, loadConfig } from "../src/config.js";
 import {
   evaluateStop,
   extractLatestTurnFromLines,
@@ -282,5 +282,71 @@ describe("Stop hook Jev Noul premature-stop detection", () => {
     );
 
     expect(out).toEqual({ decision: "allow" });
+  });
+
+  it("redacts transcript excerpts before truncation and logs metadata only", async () => {
+    const secret = "skliveabc123";
+    const dir = mkdtempSync(path.join(tmpdir(), "jev-judge-stop-diag-"));
+    tempDirs.push(dir);
+    const config = loadConfig({
+      PLUGIN_DATA: dir,
+      TYPESAFE_API_KEY: secret,
+      JEV_JUDGE_DEBUG: "1",
+    });
+    let body:
+      | { state: { lastUserInput: string; recentTools: string[]; finalAssistantResponse: string } }
+      | undefined;
+    const client = new JevClient({
+      apiKey: secret,
+      fetchImpl: vi.fn<typeof fetch>(async (_input, init) => {
+        body = JSON.parse(String(init?.body));
+        return Response.json({
+          model: "jev-latest",
+          usage: { input_tokens: 9, output_tokens: 2 },
+          answers: {
+            stopped_prematurely: { type: "noul", noul: 0.93 },
+            waiting_for_user: { type: "noul", noul: 0.04 },
+          },
+        });
+      }),
+    });
+    const transcriptPath = writeTranscript([
+      { type: "USER_INPUT", content: `Fix auth with ${secret}` },
+      {
+        type: "PLANNER_RESPONSE",
+        tool_calls: [
+          {
+            name: "run_command",
+            args: { CommandLine: `curl -H "Authorization: Bearer ${secret}" https://example.test` },
+          },
+        ],
+      },
+      { type: "PLANNER_RESPONSE", content: `I'll run it now with ${secret}.` },
+    ]);
+
+    const out = await evaluateStop(makeStopInput({ transcriptPath }), config, client);
+
+    expect(out).toEqual({ decision: "continue", reason: PREMATURE_STOP_REASON });
+    expect(body?.state.lastUserInput).not.toContain(secret);
+    expect(body?.state.finalAssistantResponse).not.toContain(secret);
+    expect(body?.state.recentTools.join(" ")).not.toContain(secret);
+
+    const raw = readFileSync(path.join(dir, DIAGNOSTICS_LOG_FILENAME), "utf8");
+    expect(raw).not.toContain(secret);
+    expect(raw).not.toContain("Fix auth");
+    expect(raw).not.toContain("run it now");
+    expect(raw).not.toContain("example.test");
+    expect(raw).not.toContain(transcriptPath);
+
+    const entry = JSON.parse(raw.trim());
+    expect(entry).toMatchObject({
+      event: "stop.jev_decision",
+      decision: "continue",
+      noul: 0.93,
+      waitingForUser: 0.04,
+      model: "jev-latest",
+      usage: { input_tokens: 9, output_tokens: 2 },
+    });
+    expect(typeof entry.latencyMs).toBe("number");
   });
 });

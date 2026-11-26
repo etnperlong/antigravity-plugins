@@ -22,8 +22,8 @@ file (`$PLUGIN_DATA/config.json`) or environment variables.
    - `TYPESAFE_BASE_URL`: API base URL or custom gateway (default: `https://api.typesafe.ai`)
    - `JEV_MODEL`: System One model alias (default: `jev-latest`)
    - `JEV_TIMEOUT_MS`: HTTP timeout in milliseconds (default: `2000`)
-   - `JEV_JUDGE_DISABLED`: Set to `1` or `true` to disable all Jev Judge hooks
-   - `JEV_JUDGE_DEBUG`: Set to `1` or `true` to log decisions to `$PLUGIN_DATA/jev-judge.log`
+   - `JEV_JUDGE_DISABLED`: Set to `1` or `true` to disable hooks and MCP judge calls
+   - `JEV_JUDGE_DEBUG`: Set to `1` or `true` to write metadata-only diagnostics to `$PLUGIN_DATA/jev-judge-diagnostics.jsonl`
 2. **Persistent config file**: `$PLUGIN_DATA/config.json` (survives plugin updates)
 3. **Built-in defaults**
 
@@ -56,7 +56,7 @@ Ask the user which settings they want to configure or update:
    - `pretoolAskConfidence`: Default `0.65` (minimum confidence to prompt before running impactful commands)
    - `pretoolDenyConfidence`: Default `0.85` (minimum confidence to hard-block dangerous commands)
    - `stopContinueProbability`: Default `0.80` (minimum Noul probability to block premature stops)
-7. **Debug logging (`debug`)**: Default `false`. When `true`, appends structured JSONL entries (never containing the API key) to `$PLUGIN_DATA/jev-judge.log`.
+7. **Debug logging (`debug`)**: Default `false`. Enable for troubleshooting, then inspect only metadata in `jev-judge-diagnostics.jsonl`. The old `jev-judge.log` may contain raw commands; do not print it.
 
 ### Step 3: Write `$PLUGIN_DATA/config.json` Securely
 
@@ -96,5 +96,4 @@ chmod 600 "${PLUGIN_DATA_DIR}/config.json"
 2. Optionally run a dry-run check against the installed `pretool-judge.mjs` with a
    read-only command (`{"toolCall":{"name":"run_command","args":{"CommandLine":"git status"}}}`)
    and verify it returns `{"decision":"allow"}`.
-3. Remind the user that `jev-judge` strictly fails open if the API key is missing
-   or unreachable, so their session will never be blocked by connectivity issues.
+3. For MCP setup, check `jev-judge_system-one` in `/mcp`. Use a synthetic example only if the user authorizes a test request. Missing credentials or connectivity lets hooks defer to Antigravity; the MCP tool reports an error.

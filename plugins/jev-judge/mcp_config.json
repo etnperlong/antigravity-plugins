@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "system-one": {
+      "command": "node",
+      "args": ["${PLUGIN_ROOT}/scripts/judge-mcp.mjs"]
+    }
+  }
+}

@@ -1,11 +1,12 @@
 # Jev Judge (`jev-judge`)
 
-A fast, zero-dependency Google Antigravity CLI plugin powered by [TypeSafe AI](https://docs.typesafe.ai)'s **`jev-latest`** System One decision model.
+A self-contained Google Antigravity CLI plugin powered by [TypeSafe AI](https://docs.typesafe.ai)'s System One decision model.
 
-`jev-judge` adds two low-latency lifecycle hooks to your Antigravity sessions:
+`jev-judge` adds two lifecycle hooks and one on-demand MCP tool:
 
 1. **`PreToolUse` (`run_command` Smart Guardrail)**: Evaluates non-trivial shell commands using Jev's `Choice` primitive (`safe` / `needs_confirmation` / `dangerous`) and can request approval or deny execution.
 2. **`Stop` (Premature-Stop Detector)**: Uses Jev's `Noul` primitive to catch unfinished work, including when the assistant promises to act but stops before calling a tool.
+3. **`judge` (MCP)**: Applies user-defined Choice and Noul questions to a supplied text or JSON state; returns typed answers by question ID.
 
 Both hooks skip requests when a local check can decide. They fail open on network errors, timeouts, or missing credentials, leaving Antigravity's permissions in force.
 
@@ -38,8 +39,8 @@ Run `/jev-setup` in chat for an interactive walkthrough, or configure via enviro
    - `TYPESAFE_BASE_URL` — Custom API gateway or endpoint (default: `https://api.typesafe.ai`)
    - `JEV_MODEL` — System One model alias (default: `jev-latest`)
    - `JEV_TIMEOUT_MS` — Request timeout in milliseconds (default: `2000`)
-   - `JEV_JUDGE_DISABLED` — Set to `1` or `true` to disable both hooks
-   - `JEV_JUDGE_DEBUG` — Set to `1` or `true` to log decisions to `$PLUGIN_DATA/jev-judge.log`
+   - `JEV_JUDGE_DISABLED` — Set to `1` or `true` to disable both hooks and judge calls
+   - `JEV_JUDGE_DEBUG` — Set to `1` or `true` to write metadata-only diagnostics
 2. **Persistent config file** (`$PLUGIN_DATA/config.json`):
 
 ```json
@@ -62,6 +63,21 @@ Run `/jev-setup` in chat for an interactive walkthrough, or configure via enviro
 }
 ```
 
+### Diagnostics and Privacy
+
+- Debug logging is off by default. When enabled, `$PLUGIN_DATA/jev-judge-diagnostics.jsonl` records local skip reasons, decisions, error categories, actual model, elapsed request time, and token counts when supplied. It does not record commands, transcripts, credentials, or raw provider errors.
+- Older versions wrote to `$PLUGIN_DATA/jev-judge.log`. The plugin leaves that file untouched; it can contain raw commands. Review or remove it privately if no longer needed.
+- Hooks send bounded command or turn evidence to the configured endpoint. `judge` sends only its caller-supplied state and questions; it cannot read files, browse, or run commands. Common recognizable secrets are masked before sending, but redaction cannot guarantee that proprietary data or all secrets are removed. Only provide content you are authorized to send.
+
+### Using the MCP Tool
+
+In an enabled plugin, run `/mcp` to check the `jev-judge_system-one` server. The `judge` tool reuses the configuration above. Keep Antigravity's confirmation policy for the tool; call it only for an explicitly authorized external judgment. Example prompt:
+
+> /jevify Use Jev Judge's MCP tool to classify this synthetic test result: “Two assertions failed after a package update.” Ask whether the run passed, and choose between “passed”, “failed” and “unknown”.
+
+The tool accepts one state and a map of named `noul` or `choice` questions. Each question supplies `instructions`; Choice additionally supplies a `criteria` map of labels to descriptions. It returns `model`, `answers`, and optional `usage`. A failed call is an error, not a negative verdict.
+One call accepts up to 64 KiB of JSON arguments, 20 questions, 24 labels per Choice, and eight levels of nesting. Use short stable IDs starting with a letter.
+
 ---
 
 ## Architecture
@@ -81,5 +97,5 @@ Run `/jev-setup` in chat for an interactive walkthrough, or configure via enviro
 
 ### Reliability & Self-Containment
 
-- Standalone bundled ESM scripts (`scripts/pretool-judge.mjs`, `scripts/stop-judge.mjs`) target Node.js 20+ with **zero external runtime dependencies** and mode `0755`.
-- Strict fail-open on missing API key, request timeout, non-2xx HTTP status, network error, or malformed JSON.
+- The standalone hook and MCP bundles in `scripts/*.mjs` target Node.js 20+ with no external runtime dependencies and mode `0755`.
+- Hooks fail open on missing credentials, timeouts, HTTP failures, or invalid verdicts. Explicit MCP calls report those failures instead.

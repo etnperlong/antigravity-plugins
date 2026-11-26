@@ -8,12 +8,13 @@
  * 3. Built-in safe defaults
  */
 
-import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
+import { appendFileSync, closeSync, constants, fchmodSync, fstatSync, mkdirSync, openSync, readFileSync } from "node:fs";
 import path from "node:path";
 import {
   DEFAULT_JEV_MODEL,
   DEFAULT_JEV_TIMEOUT_MS,
   DEFAULT_TYPESAFE_BASE_URL,
+  type SystemOneUsage,
 } from "@antigravity-plugins/shared";
 
 /**
@@ -175,26 +176,128 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): JevJudgeConfig
 }
 
 /**
- * Appends a structured diagnostic JSON line to `$PLUGIN_DATA/jev-judge.log`
- * when `debug` mode is enabled. Never logs credentials and never throws.
+ * Metadata-only diagnostics file. The legacy `jev-judge.log` is deliberately
+ * left untouched: it may contain raw command excerpts from older versions.
+ */
+export const DIAGNOSTICS_LOG_FILENAME = "jev-judge-diagnostics.jsonl";
+
+const SAFE_EVENT = /^[a-z][a-z0-9_.]{0,63}$/;
+const SAFE_CODE = /^[a-z][a-z0-9_]{0,31}$/;
+const SAFE_MODEL = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}$/;
+
+const DETAIL_CODE_KEYS: Record<string, true> = {
+  code: true,
+  decision: true,
+  choice: true,
+};
+const DETAIL_NUMBER_KEYS: Record<string, true> = {
+  latencyMs: true,
+  status: true,
+  confidence: true,
+  noul: true,
+  waitingForUser: true,
+  threshold: true,
+};
+
+function sanitizeUsage(value: unknown): SystemOneUsage | undefined {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return undefined;
+  }
+  const { input_tokens, output_tokens } = value as Record<string, unknown>;
+  const isCount = (count: unknown): count is number =>
+    typeof count === "number" && Number.isInteger(count) && count >= 0;
+  return isCount(input_tokens) && isCount(output_tokens)
+    ? { input_tokens, output_tokens }
+    : undefined;
+}
+
+function sanitizeScores(value: unknown): Record<string, number> | undefined {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return undefined;
+  }
+  const scores: Record<string, number> = {};
+  for (const [key, score] of Object.entries(value)) {
+    if (SAFE_CODE.test(key) && typeof score === "number" && Number.isFinite(score)) {
+      scores[key] = score;
+    }
+  }
+  return Object.keys(scores).length > 0 ? scores : undefined;
+}
+
+/**
+ * Keeps only allowlisted metadata; request content, errors, paths, URLs and
+ * provider-controlled labels are dropped rather than redacted.
+ */
+function sanitizeDetails(
+  config: JevJudgeConfig,
+  details: Record<string, unknown>
+): Record<string, unknown> {
+  const safe: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(details)) {
+    if (key === "model") {
+      if (
+        typeof value === "string" &&
+        SAFE_MODEL.test(value) &&
+        !value.includes("://") &&
+        !(config.apiKey.length > 0 && value.includes(config.apiKey))
+      ) {
+        safe.model = value;
+      }
+    } else if (key === "usage") {
+      const usage = sanitizeUsage(value);
+      if (usage) {
+        safe.usage = usage;
+      }
+    } else if (key === "probabilities") {
+      const scores = sanitizeScores(value);
+      if (scores) {
+        safe.probabilities = scores;
+      }
+    } else if (Object.hasOwn(DETAIL_CODE_KEYS, key)) {
+      if (typeof value === "string" && SAFE_CODE.test(value)) {
+        safe[key] = value;
+      }
+    } else if (Object.hasOwn(DETAIL_NUMBER_KEYS, key)) {
+      if (typeof value === "number" && Number.isFinite(value)) {
+        safe[key] = value;
+      }
+    }
+  }
+  return safe;
+}
+
+/**
+ * Appends a metadata-only diagnostic JSON line to
+ * `$PLUGIN_DATA/jev-judge-diagnostics.jsonl` when `debug` mode is enabled.
+ * Never logs credentials, request content, or provider text; never throws.
  */
 export function logDebug(
   config: JevJudgeConfig,
   event: string,
   details: Record<string, unknown> = {}
 ): void {
-  if (!config.debug || !config.pluginDataDir) {
+  if (!config.debug || !config.pluginDataDir || !SAFE_EVENT.test(event)) {
     return;
   }
   try {
-    mkdirSync(config.pluginDataDir, { recursive: true });
-    const logPath = path.join(config.pluginDataDir, "jev-judge.log");
+    mkdirSync(config.pluginDataDir, { recursive: true, mode: 0o700 });
+    const logPath = path.join(config.pluginDataDir, DIAGNOSTICS_LOG_FILENAME);
     const entry = {
       timestamp: new Date().toISOString(),
       event,
-      ...details,
+      ...sanitizeDetails(config, details),
     };
-    appendFileSync(logPath, `${JSON.stringify(entry)}\n`, "utf8");
+    const fd = openSync(logPath,
+      constants.O_WRONLY | constants.O_CREAT | constants.O_APPEND | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0),
+      0o600
+    );
+    try {
+      if (!fstatSync(fd).isFile()) return;
+      if (process.platform !== "win32") fchmodSync(fd, 0o600);
+      appendFileSync(fd, JSON.stringify(entry) + "\n", "utf8");
+    } finally {
+      closeSync(fd);
+    }
   } catch {
     // Debug logging must never break hook execution.
   }

@@ -8,7 +8,7 @@
  * `node_modules` or Bun installed on the user's machine.
  */
 
-import { chmod, mkdir, readdir } from "node:fs/promises";
+import { chmod, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -21,15 +21,30 @@ const PLUGIN_TARGETS = [
     entries: [
       { input: "src/pretool-judge.ts", output: "scripts/pretool-judge.mjs" },
       { input: "src/stop-judge.ts", output: "scripts/stop-judge.mjs" },
+      { input: "src/judge-mcp.ts", output: "scripts/judge-mcp.mjs" },
     ],
   },
 ];
+
+async function writeThirdPartyNotices(pluginDir: string, packages: Map<string, string>) {
+  if (!packages.size) return;
+  const sections = [];
+  for (const [dir, name] of [...packages].sort(([, a], [, b]) => a.localeCompare(b, "en"))) {
+    const files = await readdir(dir);
+    const notices = files.filter((file) => /^(?:licen[sc]e|copying|notice)(?:[.-].*)?$/i.test(file)).sort();
+    if (!notices.length) throw new Error("Missing license notice for bundled dependency " + name);
+    const contents = await Promise.all(notices.map((file) => readFile(path.join(dir, file), "utf8")));
+    sections.push(name + "\n" + contents.map((text) => text.trimEnd()).join("\n\n"));
+  }
+  await writeFile(path.join(pluginDir, "THIRD_PARTY_NOTICES.txt"), sections.join("\n\n") + "\n");
+}
 
 async function main() {
   for (const target of PLUGIN_TARGETS) {
     const pluginDir = path.join(repoRoot, "plugins", target.plugin);
     const outDir = path.join(pluginDir, "scripts");
     await mkdir(outDir, { recursive: true });
+    const packages = new Map<string, string>();
 
     for (const entry of target.entries) {
       const entryPoint = path.join(pluginDir, entry.input);
@@ -46,6 +61,7 @@ async function main() {
         minify: true,
         sourcemap: "none",
         packages: "bundle",
+        metafile: true,
         banner: "#!/usr/bin/env node",
       });
 
@@ -56,11 +72,26 @@ async function main() {
         throw new Error(`Bun.build failed for ${entry.input}`);
       }
 
+      if (!result.metafile) throw new Error("Bun did not return dependency metadata");
+      for (const output of Object.values(result.metafile.outputs)) {
+        for (const [file, info] of Object.entries(output.inputs)) {
+          if (!info.bytesInOutput) continue;
+          const filename = path.resolve(file).split(path.sep).join("/");
+          const marker = "/node_modules/";
+          const start = filename.lastIndexOf(marker);
+          if (start < 0) continue;
+          const parts = filename.slice(start + marker.length).split("/", 2);
+          const name = parts[0]?.startsWith("@") ? parts.join("/") : parts[0];
+          if (name) packages.set(filename.slice(0, start + marker.length + name.length), name);
+        }
+      }
+
       await chmod(outfile, 0o755);
       const elapsedMs = Math.max(1, Math.round(performance.now() - startedAt));
       const sizeKb = ((result.outputs[0]?.size ?? 0) / 1024).toFixed(1);
       console.log(`Built ${path.relative(repoRoot, outfile)} (${sizeKb}kb, 0755) in ${elapsedMs}ms`);
     }
+    await writeThirdPartyNotices(pluginDir, packages);
 
     const builtFiles = await readdir(outDir);
     if (builtFiles.length === 0) {

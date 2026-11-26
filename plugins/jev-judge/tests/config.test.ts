@@ -1,4 +1,12 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -6,6 +14,7 @@ import {
   DEFAULT_PRETOOL_ASK_CONFIDENCE,
   DEFAULT_PRETOOL_DENY_CONFIDENCE,
   DEFAULT_STOP_CONTINUE_PROBABILITY,
+  DIAGNOSTICS_LOG_FILENAME,
   loadConfig,
   logDebug,
 } from "../src/config.js";
@@ -101,7 +110,7 @@ describe("loadConfig", () => {
     expect(cfg.disabled).toBe(true);
   });
 
-  it("ignores malformed config.json gracefully and supports debug logging", () => {
+  it("ignores malformed config.json gracefully and writes metadata-only diagnostics at 0600", () => {
     const dir = createTempDir();
     writeFileSync(path.join(dir, "config.json"), "{invalid-json");
 
@@ -109,10 +118,73 @@ describe("loadConfig", () => {
     expect(cfg.apiKey).toBe("");
     expect(cfg.debug).toBe(true);
 
-    logDebug(cfg, "test.event", { decision: "allow" });
-    const logContent = readFileSync(path.join(dir, "jev-judge.log"), "utf8").trim();
-    const parsed = JSON.parse(logContent);
+    logDebug(cfg, "test.event", {
+      decision: "allow",
+      command: "curl https://example.test?token=abc",
+      error: "HTTP 500 from https://api.typesafe.ai/v1/systemone",
+      cwd: "/workspace/project",
+      event: "hijacked",
+      model: "jev-latest",
+      status: 500,
+      latencyMs: 12,
+      usage: { input_tokens: 7, output_tokens: 2 },
+      probabilities: { safe: 0.1, "bad key!": 0.9 },
+    });
+
+    const logPath = path.join(dir, DIAGNOSTICS_LOG_FILENAME);
+    const raw = readFileSync(logPath, "utf8");
+    expect(raw).not.toContain("curl");
+    expect(raw).not.toContain("typesafe");
+    expect(raw).not.toContain("hijacked");
+
+    const parsed = JSON.parse(raw.trim());
     expect(parsed.event).toBe("test.event");
     expect(parsed.decision).toBe("allow");
+    expect(parsed.model).toBe("jev-latest");
+    expect(parsed.status).toBe(500);
+    expect(parsed.latencyMs).toBe(12);
+    expect(parsed.usage).toEqual({ input_tokens: 7, output_tokens: 2 });
+    expect(parsed.probabilities).toEqual({ safe: 0.1 });
+    expect(parsed.command).toBeUndefined();
+    expect(parsed.error).toBeUndefined();
+    expect(parsed.cwd).toBeUndefined();
+    expect(statSync(logPath).mode & 0o777).toBe(0o600);
+    // The legacy log may hold raw excerpts and is intentionally left alone.
+    expect(() => readFileSync(path.join(dir, "jev-judge.log"), "utf8")).toThrow();
+  });
+
+  it("drops a provider model value that contains the configured API key", () => {
+    const dir = createTempDir();
+    const secret = "skliveabc123";
+    const cfg = loadConfig({ PLUGIN_DATA: dir, TYPESAFE_API_KEY: secret, JEV_JUDGE_DEBUG: "1" });
+
+    logDebug(cfg, "test.model", { model: secret, decision: "allow" });
+
+    const parsed = JSON.parse(readFileSync(path.join(dir, DIAGNOSTICS_LOG_FILENAME), "utf8").trim());
+    expect(parsed.model).toBeUndefined();
+  });
+
+  it.skipIf(process.platform === "win32")("does not append diagnostics through a symlink", () => {
+    const dir = createTempDir();
+    const target = path.join(dir, "unrelated.txt");
+    writeFileSync(target, "original");
+    symlinkSync(target, path.join(dir, DIAGNOSTICS_LOG_FILENAME));
+    const cfg = loadConfig({ PLUGIN_DATA: dir, JEV_JUDGE_DEBUG: "1" });
+
+    logDebug(cfg, "test.event", { decision: "allow" });
+
+    expect(readFileSync(target, "utf8")).toBe("original");
+  });
+
+  it("tightens permissions on a pre-existing diagnostics file", () => {
+    const dir = createTempDir();
+    const cfg = loadConfig({ PLUGIN_DATA: dir, JEV_JUDGE_DEBUG: "1" });
+    const logPath = path.join(dir, DIAGNOSTICS_LOG_FILENAME);
+    writeFileSync(logPath, "");
+    chmodSync(logPath, 0o644);
+
+    logDebug(cfg, "test.event", { decision: "allow" });
+
+    expect(statSync(logPath).mode & 0o777).toBe(0o600);
   });
 });

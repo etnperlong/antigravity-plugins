@@ -3,11 +3,11 @@
   "name": "jev-judge",
   "displayName": "Jev Judge",
   "version": "0.1.0",
-  "description": "Fast System One shell command guardrail and premature-stop detector powered by TypeSafe AI Jev (jev-latest).",
+  "description": "TypeSafe Jev guardrails for shell commands and premature stops, plus an on-demand MCP tool for structured judgments.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
     "/jev-setup Configure my TypeSafe API key and confidence thresholds",
-    "Explain how Jev Judge classifies shell commands before execution",
+    "Use Jev Judge to classify a sample test result",
     "Check whether Jev Judge debug logging is enabled for this workspace"
   ],
   "author": {

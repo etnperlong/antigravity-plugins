@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import {
   JevClient,
   readHookInput,
+  redactJevText,
   writeHookOutput,
   type StopInput,
   type StopOutput,
@@ -117,18 +118,18 @@ function truncateText(text: string, maxChars: number): string {
   return `${text.slice(0, maxChars)}… [truncated]`;
 }
 
-function summarizeArgs(args: unknown): string {
+function summarizeArgs(args: unknown, apiKey = ""): string {
   if (!args || typeof args !== "object") {
     return "";
   }
   const record = args as Record<string, unknown>;
   const cmd = record.CommandLine ?? record.commandLine ?? record.command;
   if (typeof cmd === "string") {
-    return `cmd=${truncateText(cmd, 160)}`;
+    return `cmd=${truncateText(redactJevText(cmd, apiKey), 160)}`;
   }
   const filePath = record.Path ?? record.TargetFile ?? record.path;
   if (typeof filePath === "string") {
-    return `path=${truncateText(filePath, 160)}`;
+    return `path=${truncateText(redactJevText(filePath, apiKey), 160)}`;
   }
   return "";
 }
@@ -140,7 +141,8 @@ function summarizeArgs(args: unknown): string {
  */
 export function extractLatestTurnFromLines(
   lines: string[],
-  fallbackLastUserInput?: string
+  fallbackLastUserInput?: string,
+  apiKey = ""
 ): LatestTurnSummary {
   const parsedEntries: Record<string, unknown>[] = [];
   for (const line of lines) {
@@ -207,7 +209,7 @@ export function extractLatestTurnFromLines(
         if (!name) {
           continue;
         }
-        const argSummary = summarizeArgs(tcObj.args ?? tcObj.arguments);
+        const argSummary = summarizeArgs(tcObj.args ?? tcObj.arguments, apiKey);
         toolActivities.push(argSummary ? `${name}(${argSummary})` : name);
       }
     }
@@ -234,7 +236,7 @@ export function extractLatestTurnFromLines(
         errorText.length > 0 ||
         /exited with code [1-9]|exit status [1-9]|FAIL|Error:|SyntaxError|TypeError/i.test(content)
       ) {
-        const snippet = truncateText(errorText || content, 300);
+        const snippet = truncateText(redactJevText(errorText || content, apiKey), 300);
         toolActivities.push(`result(${toolName || "tool"}): ${snippet}`);
       } else if (toolName) {
         toolActivities.push(`result(${toolName}): ok`);
@@ -243,7 +245,9 @@ export function extractLatestTurnFromLines(
       const toolName = typeof entry.name === "string" ? entry.name : "tool";
       const content = extractTextContent(entry.content ?? entry.output);
       if (content) {
-        toolActivities.push(`result(${toolName}): ${truncateText(content, 240)}`);
+        toolActivities.push(
+          `result(${toolName}): ${truncateText(redactJevText(content, apiKey), 240)}`
+        );
       }
     }
 
@@ -256,11 +260,14 @@ export function extractLatestTurnFromLines(
   }
 
   return {
-    userPrompt: truncateText(userPrompt, MAX_FIELD_CHARS),
+    userPrompt: truncateText(redactJevText(userPrompt, apiKey), MAX_FIELD_CHARS),
     hasUserBoundary: turnStartIdx >= 0,
     continuedByStopHook,
     toolActivities: toolActivities.slice(-MAX_TOOL_SUMMARY_ITEMS),
-    finalAssistantResponse: truncateText(finalAssistantResponse, MAX_FIELD_CHARS),
+    finalAssistantResponse: truncateText(
+      redactJevText(finalAssistantResponse, apiKey),
+      MAX_FIELD_CHARS
+    ),
   };
 }
 
@@ -284,46 +291,57 @@ export async function evaluateStop(
   config: JevJudgeConfig,
   clientOverride?: JevClient
 ): Promise<StopOutput> {
-  if (!input || config.disabled || !config.hooks.stop) {
+  if (!input) {
+    logDebug(config, "stop.skip_missing_input", { decision: "allow" });
+    return { decision: "allow" };
+  }
+
+  if (config.disabled || !config.hooks.stop) {
+    logDebug(config, "stop.skip_disabled", { decision: "allow" });
     return { decision: "allow" };
   }
 
   // CRITICAL: prevent infinite continuation loops.
   if (input.continuationActive === true) {
-    logDebug(config, "stop.skip_continuation_active");
+    logDebug(config, "stop.skip_continuation_active", { decision: "allow" });
     return { decision: "allow" };
   }
 
   if (input.terminationReason !== "NO_TOOL_CALL" && input.terminationReason !== "model_stop") {
-    logDebug(config, "stop.skip_termination_reason", {
-      terminationReason: input.terminationReason,
-    });
+    logDebug(config, "stop.skip_termination_reason", { decision: "allow" });
     return { decision: "allow" };
   }
 
   if (input.fullyIdle !== true || input.error) {
-    logDebug(config, "stop.skip_not_fully_idle");
+    logDebug(config, "stop.skip_not_fully_idle", { decision: "allow" });
     return { decision: "allow" };
   }
 
   if (!input.transcriptPath) {
-    logDebug(config, "stop.skip_no_transcript_path");
+    logDebug(config, "stop.skip_no_transcript_path", { decision: "allow" });
     return { decision: "allow" };
   }
 
   if (!config.apiKey && !clientOverride) {
-    logDebug(config, "stop.missing_api_key_fail_open");
+    logDebug(config, "stop.missing_api_key_fail_open", {
+      decision: "allow",
+      code: "missing_api_key",
+    });
     return { decision: "allow" };
   }
 
-  const turn = extractLatestTurnFromLines(readTranscriptTailLines(input.transcriptPath), input.lastUserInput);
+  const turn = extractLatestTurnFromLines(
+    readTranscriptTailLines(input.transcriptPath),
+    input.lastUserInput,
+    config.apiKey
+  );
   if (turn.continuedByStopHook) {
-    logDebug(config, "stop.skip_prior_hook_continuation");
+    logDebug(config, "stop.skip_prior_hook_continuation", { decision: "allow" });
     return { decision: "allow" };
   }
   // Without the user boundary, the bounded tail may have lost a prior Stop nudge.
   if (!turn.hasUserBoundary || !turn.userPrompt || !turn.finalAssistantResponse) {
-    logDebug(config, "stop.skip_incomplete_transcript");
+    logDebug(config, "stop.skip_incomplete_transcript", { decision: "allow" });
     return { decision: "allow" };
   }
 
@@ -361,7 +379,8 @@ export async function evaluateStop(
 
   if (!result.ok) {
     logDebug(config, "stop.jev_error_fail_open", {
-      error: result.error,
+      decision: "allow",
+      code: result.code,
       status: result.status,
       latencyMs: result.latencyMs,
     });
@@ -378,6 +397,8 @@ export async function evaluateStop(
     waitingForUser: waiting,
     threshold: config.thresholds.stopContinueProbability,
     decision: shouldContinue ? "continue" : "allow",
+    model: result.model,
+    usage: result.usage,
     latencyMs: result.latencyMs,
   });
 
