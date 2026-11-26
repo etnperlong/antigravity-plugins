@@ -4,7 +4,7 @@
  *
  * Every plugin script is bundled into a standalone, zero-external-dependency
  * Node.js ESM module under `plugins/<name>/scripts/*.mjs` with mode 0755 so
- * that `agy plugin install ./plugins/<name>` works on Node.js 20+ without
+ * that `agy plugin install ./plugins/<name>` works on Node.js 22+ without
  * `node_modules` or Bun installed on the user's machine.
  */
 

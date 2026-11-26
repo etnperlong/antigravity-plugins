@@ -6,7 +6,7 @@ All source code, comments, JSDoc, skills, docs, and Conventional Commits (`<type
 
 ## Runtime vs. Toolchain Boundary
 
-- **Development & bundling use Bun; shipped plugins run on Node.js 20+.** Users installing a plugin via `agy plugin install ./plugins/<name>` receive only that plugin directory (no `node_modules`, no Bun guaranteed).
+- **Development & bundling use Bun; shipped plugins run on Node.js 22+.** Hooks launch the user's `node` from `PATH`; 22 is the oldest maintained LTS, so keep `@types/node` on major 22 to catch newer APIs. Development and CI use the Node.js LTS in `.nvmrc`. Users installing a plugin via `agy plugin install ./plugins/<name>` receive only that plugin directory (no `node_modules`, no Bun guaranteed).
 - **Self-contained bundles:** Keep `packages/shared` dev-time only and bundle every plugin script into standalone, zero-external-dependency Node.js ESM under `plugins/<name>/scripts/*.mjs` (`0755`, `#!/usr/bin/env node`) via `Bun.build({ target: "node", format: "esm", packages: "bundle" })`. Register every new plugin entry point in `scripts/build.ts`.
 - **Generated artifacts:** Rebuild and include the changed bundles with the source that produced them. The build also collects licenses for code included in bundles into each plugin's `THIRD_PARTY_NOTICES.txt`; keep generated notices with dependency changes.
 - **Node.js test parity:** Keep Vitest running under Node.js (`bun run test`, preserving the `#!/usr/bin/env node` shebang rather than `--bun`) so tests match the shipped runtime.
@@ -41,5 +41,5 @@ For runtime changes, require all applicable checks to pass without errors or war
 
 1. `bun run build && bun run test && bun run typecheck`
 2. `agy plugin validate --strict ./plugins/<modified-plugin>`
-3. **Standalone bundles:** When bundles change, copy the built plugin outside the repository with no `node_modules`. Exercise affected hook bundles via JSON stdin and the MCP bundle via an MCP client. Confirm Node.js 20+ starts them and returns the expected protocol response.
+3. **Standalone bundles:** When bundles change, copy the built plugin outside the repository with no `node_modules`. Exercise affected hook bundles via JSON stdin and the MCP bundle via an MCP client. Confirm Node.js 22+ starts them and returns the expected protocol response.
 4. **Host integration:** When changing discovery, hook dispatch, or Stop behavior, test a fresh `agy` workspace with the plugin under `.agents/plugins/` and an isolated `JEV_JUDGE_DATA_DIR`. Use synthetic data and a local System One fixture for a deterministic continuation; confirm a second model response in the same turn and a continuation-skip log. A normal live-endpoint `allow` proves the request path, not the continuation path.

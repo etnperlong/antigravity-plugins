@@ -1,0 +1,38 @@
+version: 2
+
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    # Let fresh releases settle before adopting them; security updates are not delayed.
+    cooldown:
+      default-days: 7
+    groups:
+      github-actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: ci
+      include: scope
+
+  - package-ecosystem: bun
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    versioning-strategy: increase
+    groups:
+      # Bundled into plugins/*/scripts: these PRs need `bun run build` and a commit of the regenerated output.
+      bundled:
+        patterns: ["@modelcontextprotocol/sdk", "zod"]
+      tooling:
+        patterns: ["*"]
+        update-types: [minor, patch]
+    ignore:
+      # The @types/node major tracks the oldest supported runtime (Node.js 22), not the latest release.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+    commit-message:
+      prefix: chore
+      include: scope

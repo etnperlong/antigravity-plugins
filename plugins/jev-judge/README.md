@@ -127,7 +127,7 @@ One call accepts up to 64 KiB of JSON arguments, 20 questions, 24 labels per Cho
 
 ### Reliability & Self-Containment
 
-- The standalone hook and MCP bundles in `scripts/*.mjs` target Node.js 20+ with no external runtime dependencies and mode `0755`.
+- The standalone hook and MCP bundles in `scripts/*.mjs` target Node.js 22+ with no external runtime dependencies and mode `0755`.
 - Hooks fail open on missing credentials, timeouts, HTTP failures, or invalid verdicts. Explicit MCP calls report those failures instead.
 
 ---

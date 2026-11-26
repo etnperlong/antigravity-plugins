@@ -7,7 +7,7 @@ Thanks for helping improve `antigravity-plugins`. Please open an issue before st
 You need:
 
 - [Bun](https://bun.sh) at the version pinned in `package.json` (`packageManager`)
-- Node.js 22.12+ to run the tests (Vitest 5). The shipped plugin scripts must still run on Node.js 20+.
+- Node.js at the version in `.nvmrc` (`nvm use`) for development and tests. The shipped plugin scripts must still run on Node.js 22+, so keep `@types/node` on major 22.
 - The Antigravity CLI (`agy`) to validate plugins
 
 ```bash
@@ -18,7 +18,9 @@ bun run typecheck
 agy plugin validate --strict ./plugins/<name>
 ```
 
-CI runs everything above except `agy`, which it cannot install, so run the `agy plugin validate` check yourself. CI also checks that `bun run build` leaves `plugins/` unchanged. It also runs the built `jev-judge` scripts on Node.js 20 outside the repository.
+CI runs everything above except `agy`, which it cannot install, so run the `agy plugin validate` check yourself. CI also checks that `bun run build` leaves `plugins/` unchanged. It also runs the built `jev-judge` scripts outside the repository on Node.js 22 and 26.
+
+Dependabot opens weekly PRs for GitHub Actions and dependencies. PRs in the `bundled` group change code that ships inside the plugins. CI fails them until someone checks out the branch, runs `bun run build`, and commits the regenerated `scripts/*.mjs` and `THIRD_PARTY_NOTICES.txt`.
 
 ## Guidelines
 
