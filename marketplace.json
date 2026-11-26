@@ -24,6 +24,24 @@
         "safety",
         "system-one"
       ]
+    },
+    {
+      "name": "serena-lsp",
+      "description": "Semantic code navigation and LSP-backed refactoring through Serena's language-server tools, without Serena's file, shell, or memory tools.",
+      "version": "0.1.0",
+      "source": {
+        "type": "archive",
+        "url": "https://github.com/etnperlong/antigravity-plugins/releases/download/serena-lsp-v0.1.0/serena-lsp-0.1.0.zip",
+        "sha256": "706c2fc7039ad58abfeab227f4681de56adbf9ec5c99000fbaaef55fea58b82d"
+      },
+      "keywords": [
+        "serena",
+        "lsp",
+        "language-server",
+        "semantic-search",
+        "refactoring",
+        "mcp"
+      ]
     }
   ]
 }
