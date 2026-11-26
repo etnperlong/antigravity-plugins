@@ -26,11 +26,13 @@ Validate the plugin locally:
 agy plugin validate --strict ./plugins/jev-judge
 ```
 
+For an isolated CLI test, copy the built plugin to `.agents/plugins/jev-judge` in a fresh workspace instead of installing it globally. Set `JEV_JUDGE_DATA_DIR` to a private directory in that workspace's launch environment to isolate its configuration and diagnostics from other installs.
+
 ---
 
 ## Configuration
 
-Run `/jev-setup` in chat for an interactive walkthrough, or configure via environment variables / `$PLUGIN_DATA/config.json`.
+Run `/jev-judge:jev-setup` in chat for an interactive walkthrough, or configure via environment variables and the plugin's `config.json`.
 
 ### Priority Order
 
@@ -41,7 +43,7 @@ Run `/jev-setup` in chat for an interactive walkthrough, or configure via enviro
    - `JEV_TIMEOUT_MS` — Request timeout in milliseconds (default: `2000`)
    - `JEV_JUDGE_DISABLED` — Set to `1` or `true` to disable both hooks and judge calls
    - `JEV_JUDGE_DEBUG` — Set to `1` or `true` to write metadata-only diagnostics
-2. **Persistent config file** (`$PLUGIN_DATA/config.json`):
+2. **Persistent `config.json`**: The data directory is resolved in this order: `JEV_JUDGE_DATA_DIR`, Antigravity's `PLUGIN_DATA`, then `~/.gemini/config/plugin-data/jev-judge`. The fallback also works for workspace installs where `agy` leaves `PLUGIN_DATA` blank. Keep the file private if it contains an API key.
 
 ```json
 {
@@ -67,7 +69,7 @@ Run `/jev-setup` in chat for an interactive walkthrough, or configure via enviro
 
 If neither `TYPESAFE_BASE_URL` nor `baseUrl` is set, both hooks and the `judge` MCP tool use the official TypeSafe API at `https://api.typesafe.ai`. A custom gateway must expose the native System One request and response format and accept bearer authentication; an OpenAI-compatible endpoint alone is not enough.
 
-**Bifrost example** ([native TypeSafe integration](https://docs.getbifrost.ai/integrations/typesafe-sdk)): Configure your upstream TypeSafe API key on the Bifrost `typesafe` provider. If Bifrost authentication is enabled, use its virtual key as the plugin credential. In the shell that launches `agy`:
+**Bifrost example** ([native TypeSafe integration](https://docs.getbifrost.ai/integrations/typesafe-sdk)): Configure your upstream TypeSafe API key on the Bifrost `typesafe` provider. If Bifrost authentication is enabled, use its virtual key as the plugin credential. In Bash, before launching `agy`:
 
 ```bash
 export TYPESAFE_BASE_URL="https://bifrost.example.com/typesafe"
@@ -75,7 +77,9 @@ read -rsp "Bifrost virtual key: " TYPESAFE_API_KEY; printf '\n'
 export TYPESAFE_API_KEY
 ```
 
-Alternatively, merge these fields into `$PLUGIN_DATA/config.json` and keep the file private. Environment variables override the file. Restart Antigravity after changing the configuration so the MCP server picks it up.
+In fish, use `set -gx TYPESAFE_BASE_URL 'https://bifrost.example.com/typesafe'` and `read -gsx -P 'Bifrost virtual key: ' TYPESAFE_API_KEY` instead.
+
+Alternatively, merge these fields into the plugin's `config.json` and keep the file private. Environment variables override the file. Restart Antigravity after changing the configuration so the MCP server picks it up.
 
 ```json
 {
@@ -88,15 +92,15 @@ The plugin sends `POST https://bifrost.example.com/typesafe/v1/systemone`. Use t
 
 ### Diagnostics and Privacy
 
-- Debug logging is off by default. When enabled, `$PLUGIN_DATA/jev-judge-diagnostics.jsonl` records local skip reasons, decisions, error categories, actual model, elapsed request time, and token counts when supplied. It does not record commands, transcripts, credentials, or raw provider errors.
-- Older versions wrote to `$PLUGIN_DATA/jev-judge.log`. The plugin leaves that file untouched; it can contain raw commands. Review or remove it privately if no longer needed.
+- Debug logging is off by default. When enabled, `jev-judge-diagnostics.jsonl` in the resolved data directory records local skip reasons, decisions, error categories, actual model, elapsed request time, and token counts when supplied. It does not record commands, transcripts, credentials, or raw provider errors.
+- Older versions wrote to `jev-judge.log`. The plugin leaves that file untouched; it can contain raw commands. Review or remove it privately if no longer needed.
 - Hooks send bounded command or turn evidence to the configured endpoint. `judge` sends only its caller-supplied state and questions; it cannot read files, browse, or run commands. Common recognizable secrets are masked before sending, but redaction cannot guarantee that proprietary data or all secrets are removed. Only provide content you are authorized to send.
 
 ### Using the MCP Tool
 
 In an enabled plugin, run `/mcp` to check the `jev-judge_system-one` server. The `judge` tool reuses the configuration above. Keep Antigravity's confirmation policy for the tool; call it only for an explicitly authorized external judgment. Example prompt:
 
-> /jevify Use Jev Judge's MCP tool to classify this synthetic test result: “Two assertions failed after a package update.” Ask whether the run passed, and choose between “passed”, “failed” and “unknown”.
+> /jev-judge:jevify Use Jev Judge's MCP tool to classify this synthetic test result: “Two assertions failed after a package update.” Use Noul to judge whether all tests passed and report the returned probability.
 
 The tool accepts one state and a map of named `noul` or `choice` questions. Each question supplies `instructions`; Choice additionally supplies a `criteria` map of labels to descriptions. It returns `model`, `answers`, and optional `usage`. A failed call is an error, not a negative verdict.
 One call accepts up to 64 KiB of JSON arguments, 20 questions, 24 labels per Choice, and eight levels of nesting. Use short stable IDs starting with a letter.
@@ -117,6 +121,7 @@ One call accepts up to 64 KiB of JSON arguments, 20 questions, 24 labels per Cho
 
 - **Eligibility**: Judges idle, error-free normal stops (`NO_TOOL_CALL` in agy 1.5.18 and the documented `model_stop`). A readable transcript tail (up to 64 KB / 80 lines) must contain the user turn boundary and final assistant text; no tool call is required. Eligible turns, including text-only answers, send bounded request, response, and tool evidence to the configured endpoint.
 - **Continuation**: Requests another pass only when Jev's premature-stop probability meets the configured threshold (default `0.80`) and its probability that user input or approval is required is below `0.50`. Missing verdicts allow stop. A previous continuation in the same turn (or `continuationActive`) prevents another nudge. A nudge never grants user approval.
+- **Smoke check**: With debug logs enabled, a completed synthetic question such as “What is 2 + 2?” should produce `stop.jev_decision` with `decision: "allow"`. To test continuation deterministically, use a local System One fixture that returns `stopped_prematurely: 0.96` and `waiting_for_user: 0.02` as Noul probabilities. Confirm `decision: "continue"`, an automatic second model response, then a continuation skip. A prompt that explicitly asks the model to pause can legitimately receive `allow` from a real Jev model.
 
 ### Reliability & Self-Containment
 

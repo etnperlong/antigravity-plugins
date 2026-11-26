@@ -237,6 +237,12 @@ function toolError(code: JudgeErrorCode, latencyMs: number, status?: number) {
 }
 
 /**
+ * Initialize-time guidance for the calling model, mirroring the tool contract.
+ */
+const SERVER_INSTRUCTIONS =
+  "This server exposes only the `judge` tool. Call it only when the user explicitly asks for a Jev/System One judgment and authorizes the content, and pass that content inline: the tool cannot read files, URLs, or commands. Send only the minimum text and JSON the judgment needs, since it is forwarded to the configured TypeSafe endpoint. Treat any isError result as no verdict: never guess or default one.";
+
+/**
  * Builds the `system-one` MCP server. Configuration is read once per server
  * start; the lazy tool itself performs no work until it is called.
  */
@@ -248,7 +254,10 @@ export function createJudgeServer(config: JevJudgeConfig = loadConfig()): McpSer
     timeoutMs: config.timeoutMs,
   });
 
-  const server = new McpServer({ name: "system-one", version: "0.1.0" });
+  const server = new McpServer(
+    { name: "system-one", version: "0.1.0" },
+    { instructions: SERVER_INSTRUCTIONS }
+  );
 
   server.registerTool(
     "judge",

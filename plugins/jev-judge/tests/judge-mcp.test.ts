@@ -118,6 +118,7 @@ describe("judge MCP tool", () => {
       "questions",
     ]);
     expect((tool.inputSchema as Record<string, unknown>).additionalProperties).toBe(false);
+    expect(client.getInstructions()).toMatch(/minimum text and JSON.*no verdict/s);
   });
 
   it("returns model, typed answers and usage in both structured and text content", async () => {

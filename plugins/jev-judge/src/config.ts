@@ -4,7 +4,7 @@
  * Resolution priority (highest to lowest):
  * 1. Process environment variables (`TYPESAFE_API_KEY`, `TYPESAFE_BASE_URL`,
  *    `JEV_MODEL`, `JEV_JUDGE_DISABLED`, `JEV_TIMEOUT_MS`, `JEV_JUDGE_DEBUG`)
- * 2. Persistent plugin config file at `$PLUGIN_DATA/config.json`
+ * 2. Persistent config.json in the resolved plugin data directory
  * 3. Built-in safe defaults
  */
 
@@ -18,7 +18,7 @@ import {
 } from "@antigravity-plugins/shared";
 
 /**
- * JSON structure persisted in `$PLUGIN_DATA/config.json`.
+ * JSON structure of the plugin's persistent config.json.
  */
 export interface PersistedJevJudgeConfig {
   apiKey?: string;
@@ -117,10 +117,13 @@ function readPersistedConfig(pluginDataDir: string | null): PersistedJevJudgeCon
 
 /**
  * Loads `jev-judge` configuration by merging environment variables over
- * `$PLUGIN_DATA/config.json` and safe defaults.
+ * the plugin data directory's config.json and safe defaults.
  */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): JevJudgeConfig {
-  const pluginDataDir = env.PLUGIN_DATA?.trim() ? env.PLUGIN_DATA.trim() : null;
+  const home = env.HOME?.trim() || env.USERPROFILE?.trim();
+  // Some agy workspace hook launches pass an empty PLUGIN_DATA.
+  const pluginDataDir = env.JEV_JUDGE_DATA_DIR?.trim() || env.PLUGIN_DATA?.trim() ||
+    (home && path.isAbsolute(home) ? path.join(home, ".gemini", "config", "plugin-data", "jev-judge") : null);
   const fileConfig = readPersistedConfig(pluginDataDir);
 
   const apiKey = (env.TYPESAFE_API_KEY?.trim() || fileConfig.apiKey?.trim() || "").trim();
@@ -268,7 +271,7 @@ function sanitizeDetails(
 
 /**
  * Appends a metadata-only diagnostic JSON line to
- * `$PLUGIN_DATA/jev-judge-diagnostics.jsonl` when `debug` mode is enabled.
+ * jev-judge-diagnostics.jsonl in the resolved data directory when debug is enabled.
  * Never logs credentials, request content, or provider text; never throws.
  */
 export function logDebug(

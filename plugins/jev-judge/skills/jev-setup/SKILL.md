@@ -1,17 +1,13 @@
 ---
 name: jev-setup
 description: >-
-  Configure or update the Jev Judge plugin's persistent settings in
-  $PLUGIN_DATA/config.json, including the TypeSafe API key, custom gateway
-  baseUrl, Jev model name, request timeout, confidence thresholds, hook
-  toggles, and debug logging. Use when the user runs /jev-setup or asks to
-  configure, tune, disable, or troubleshoot jev-judge.
+  Configure the Jev Judge API key, gateway, hook thresholds, or diagnostics.
+  Use when the user runs /jev-judge:jev-setup or asks to troubleshoot Jev Judge.
 ---
 
 # Jev Judge Setup
 
-Guide the user through configuring `jev-judge` via its persistent plugin data
-file (`$PLUGIN_DATA/config.json`) or environment variables.
+Configure `jev-judge` via its persistent `config.json` or environment variables.
 
 ## Configuration Priority
 
@@ -23,21 +19,15 @@ file (`$PLUGIN_DATA/config.json`) or environment variables.
    - `JEV_MODEL`: System One model alias (default: `jev-latest`)
    - `JEV_TIMEOUT_MS`: HTTP timeout in milliseconds (default: `2000`)
    - `JEV_JUDGE_DISABLED`: Set to `1` or `true` to disable hooks and MCP judge calls
-   - `JEV_JUDGE_DEBUG`: Set to `1` or `true` to write metadata-only diagnostics to `$PLUGIN_DATA/jev-judge-diagnostics.jsonl`
-2. **Persistent config file**: `$PLUGIN_DATA/config.json` (survives plugin updates)
+   - `JEV_JUDGE_DEBUG`: Set to `1` or `true` to write metadata-only diagnostics
+2. **Persistent config file**: `config.json` in the resolved data directory (survives plugin updates)
 3. **Built-in defaults**
 
 ## Interactive Setup Workflow
 
-### Step 1: Locate `$PLUGIN_DATA/config.json`
+### Step 1: Locate the Plugin Data Directory
 
-Check whether `PLUGIN_DATA` is exported in the current environment, or resolve
-the installed plugin data directory for `jev-judge`:
-
-```bash
-PLUGIN_DATA_DIR="${PLUGIN_DATA:-$HOME/.gemini/config/plugin-data/jev-judge}"
-echo "Config path: ${PLUGIN_DATA_DIR}/config.json"
-```
+Use the first nonblank value: `JEV_JUDGE_DATA_DIR`, Antigravity's `PLUGIN_DATA`, or `~/.gemini/config/plugin-data/jev-judge`. Set `JEV_JUDGE_DATA_DIR` to a private absolute path shared by the hooks and MCP process if the user wants isolated workspace settings. Call the resolved path `PLUGIN_DATA_DIR` in the steps below.
 
 If `${PLUGIN_DATA_DIR}/config.json` already exists, inspect its non-secret fields
 (never print the raw `apiKey` value—mask it as `set` / `unset`).
@@ -58,7 +48,7 @@ Ask the user which settings they want to configure or update:
    - `stopContinueProbability`: Default `0.80` (minimum Noul probability to block premature stops)
 7. **Debug logging (`debug`)**: Default `false`. Enable for troubleshooting, then inspect only metadata in `jev-judge-diagnostics.jsonl`. The old `jev-judge.log` may contain raw commands; do not print it.
 
-### Step 3: Write `$PLUGIN_DATA/config.json` Securely
+### Step 3: Write the Persistent Configuration Securely
 
 Create the directory if missing, write valid JSON matching the schema below, and
 restrict file permissions to `0600` whenever an `apiKey` is stored:

@@ -5,6 +5,7 @@ import {
   rmSync,
   statSync,
   symlinkSync,
+  mkdirSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -49,6 +50,28 @@ describe("loadConfig", () => {
       pretoolDenyConfidence: DEFAULT_PRETOOL_DENY_CONFIDENCE,
       stopContinueProbability: DEFAULT_STOP_CONTINUE_PROBABILITY,
     });
+  });
+
+  it("loads workspace config and writes diagnostics when agy leaves PLUGIN_DATA blank", () => {
+    const home = createTempDir();
+    const fallbackDir = path.join(home, ".gemini", "config", "plugin-data", "jev-judge");
+    mkdirSync(fallbackDir, { recursive: true });
+    writeFileSync(path.join(fallbackDir, "config.json"), JSON.stringify({ debug: true, hooks: { stop: false } }));
+
+    const cfg = loadConfig({ HOME: home, PLUGIN_DATA: " " });
+    expect(cfg.hooks.stop).toBe(false);
+    logDebug(cfg, "stop.skip_disabled", { decision: "allow" });
+    const entry = JSON.parse(readFileSync(path.join(fallbackDir, DIAGNOSTICS_LOG_FILENAME), "utf8"));
+    expect(entry).toMatchObject({ event: "stop.skip_disabled", decision: "allow" });
+  });
+
+  it("keeps an explicit Jev data directory even when the host supplies PLUGIN_DATA", () => {
+    const dir = createTempDir();
+    const other = createTempDir();
+    writeFileSync(path.join(dir, "config.json"), JSON.stringify({ model: "jev-isolated" }));
+    writeFileSync(path.join(other, "config.json"), JSON.stringify({ model: "jev-other" }));
+    const cfg = loadConfig({ JEV_JUDGE_DATA_DIR: dir, PLUGIN_DATA: other });
+    expect(cfg.model).toBe("jev-isolated");
   });
 
   it("loads persistent settings from $PLUGIN_DATA/config.json", () => {
